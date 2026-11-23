@@ -414,7 +414,7 @@ public final class CommandLine implements OptionChecker {
             if (option.hidden()) {
                 continue;
             }
-            for (String name : option.names()) {
+            for (String name : option.visibleNames) {
                 if (name.startsWith(prefix)) {
                     completions.add(new Completion(name, option.description()));
                 }
@@ -625,7 +625,7 @@ public final class CommandLine implements OptionChecker {
     }
 
     private static String display(ToolOption option) {
-        var names = new ArrayList<>(option.names());
+        var names = new ArrayList<>(option.visibleNames);
         names.sort(Comparator.comparingInt(String::length)
                 .thenComparing(Comparator.naturalOrder()));
         var display = new StringBuilder(String.join(", ", names));
@@ -778,16 +778,18 @@ public final class CommandLine implements OptionChecker {
 
         private final String key;
         private final List<String> names;
+        private final List<String> visibleNames;
         private final String argument;
         private final boolean optionalArgument;
         private final List<String> choices;
         private final String description;
         private final boolean hidden;
 
-        private ToolOption(String key, List<String> names, String argument,
+        private ToolOption(String key, List<String> names, List<String> hiddenAliases, String argument,
                            boolean optionalArgument, List<String> choices, String description) {
             this.key = requireKey(key);
             this.names = List.copyOf(names);
+            this.visibleNames = names.stream().filter(name -> !hiddenAliases.contains(name)).toList();
             this.argument = argument;
             this.optionalArgument = optionalArgument;
             this.choices = List.copyOf(choices);
@@ -918,6 +920,7 @@ public final class CommandLine implements OptionChecker {
         public static final class OptionBuilder {
             private String key;
             private final List<String> names = new ArrayList<>();
+            private final List<String> hiddenAliases = new ArrayList<>();
             private String argument;
             private boolean optionalArgument;
             private final List<String> choices = new ArrayList<>();
@@ -937,6 +940,13 @@ public final class CommandLine implements OptionChecker {
             public OptionBuilder alias(String name) {
                 requireName(name);
                 names.add(name);
+                return this;
+            }
+
+            /** Adds a recognized alias omitted from help and option-name completion. */
+            public OptionBuilder hiddenAlias(String name) {
+                alias(name);
+                hiddenAliases.add(name);
                 return this;
             }
 
@@ -974,7 +984,7 @@ public final class CommandLine implements OptionChecker {
             }
 
             public ToolOption build() {
-                return new ToolOption(key, names, argument, optionalArgument, choices, description);
+                return new ToolOption(key, names, hiddenAliases, argument, optionalArgument, choices, description);
             }
         }
     }
