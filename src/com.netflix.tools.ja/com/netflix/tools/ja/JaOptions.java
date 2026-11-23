@@ -43,12 +43,27 @@ final class JaOptions {
     }
 
     static ToolOption describeSource(DescribeRequest.Subject subject) {
+        return sourceOption(SourceOption.SCOPES,
+                "Read the selected declaration (definition); type or unit expands context; default without --source: "
+                        + subject.defaultSourceScope() + ". Other scopes: none, body, signature, doc, symbol");
+    }
+
+    static ToolOption findSource(FindRequest.Question question) {
+        String selection = switch (question) {
+            case USAGES -> "the declaration containing each reference";
+            case CALLERS, CALLEES -> "the declaration containing each call";
+            default -> "each matching declaration";
+        };
+        return sourceOption(question.sourceScopes(), "Read " + selection
+                + " (definition); type or unit expands context. Scopes: " + String.join(", ", question.sourceScopes()));
+    }
+
+    private static ToolOption sourceOption(List<String> scopes, String description) {
         return ToolOption.builder("--source")
                 .alias("-s")
                 .optionalArgument("SCOPE")
-                .choices(DescribeRequest.SOURCE_SCOPES.toArray(String[]::new))
-                .description("Read the selected declaration (definition); type or unit expands context; default without --source: "
-                        + subject.defaultSourceScope() + ". Other scopes: none, body, signature, doc, symbol")
+                .choices(scopes.toArray(String[]::new))
+                .description(description)
                 .build();
     }
 

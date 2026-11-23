@@ -26,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -418,8 +419,12 @@ public final class CommandRunner {
                 .filter(row -> originTarget.isEmpty()
                         || matchesOriginTarget(row.symbolName(), originTarget.orElseThrow()))
                 .distinct();
+        boolean expandedSearch = commandLine.command() instanceof Command.Find(var request) && request.expandsSource();
+        if (expandedSearch) {
+            rows = rows.sorted(InsightRow.sourceOrder());
+        }
         var rendered = rows.map(row -> row.render(declarationSearch ? commandLine.workingDirectory() : null));
-        if (listing) {
+        if (listing && !expandedSearch) {
             rendered = rendered.sorted();
         }
         rendered.forEach(out::println);
@@ -684,6 +689,18 @@ public final class CommandRunner {
     }
 
     private record InsightRow(String text, Optional<String> symbol, Optional<InsightOrigin> origin, Optional<InsightSource> source) {
+        static Comparator<InsightRow> sourceOrder() {
+            var text = Comparator.nullsFirst(Comparator.<String>naturalOrder());
+            var origins = Comparator.comparing(InsightOrigin::kind, text)
+                    .thenComparing(InsightOrigin::system, text)
+                    .thenComparing(InsightOrigin::module, text)
+                    .thenComparing(InsightOrigin::version, text)
+                    .thenComparing(InsightOrigin::location, text)
+                    .thenComparing(InsightOrigin::classLocation, text)
+                    .thenComparing(InsightOrigin::line, Comparator.nullsLast(Comparator.naturalOrder()));
+            return Comparator.comparing(row -> row.origin.orElse(null), Comparator.nullsLast(origins));
+        }
+
         String symbolName() {
             return symbol.orElseThrow(() -> new IllegalArgumentException("Missing jist listing symbol"));
         }

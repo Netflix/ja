@@ -311,11 +311,14 @@ public final class Ja {
                                         subject.completionArguments(), request.current());
                     }
                 }
-            } else if (!commandArguments.isEmpty() && command.equals("find")
-                    && commandArguments.subList(1, commandArguments.size()).stream()
-                            .allMatch(argument -> argument.equals("--external") || argument.equals("--all"))) {
+            } else if (!commandArguments.isEmpty() && command.equals("find")) {
+                var choices = COMMAND_LINE.complete(new CompletionRequest(prepared, request.current()));
+                if (!choices.isEmpty()) {
+                    return choices;
+                }
                 for (var question : FindRequest.Question.values()) {
-                    if (question.command().equals(commandArguments.getFirst())) {
+                    if (question.command().equals(commandArguments.getFirst())
+                            && question.completesTarget(commandArguments.subList(1, commandArguments.size()))) {
                         return question == FindRequest.Question.DECLARATIONS
                                 ? List.of()
                                 : CodeCompletion.symbols(tools, prepared.workingDirectory(),
@@ -433,6 +436,7 @@ public final class Ja {
                             .options(question == FindRequest.Question.DECLARATIONS
                                     ? JaOptions.declarationFindOptions()
                                     : JaOptions.findOptions())
+                            .option(JaOptions.findSource(question))
                             .option(JaOptions.help());
                     commandLine.command(question.command(), question.description(),
                             questionLine.operand(

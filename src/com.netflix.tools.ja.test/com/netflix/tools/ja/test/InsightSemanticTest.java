@@ -98,6 +98,38 @@ class InsightSemanticTest {
                     public void invoke(SelectionSubject subject) { subject.perform(); int value = SelectionSubject.VALUE; }
                 }
                 """);
+        Files.writeString(MAIN.resolve("sample/SourceContract.java"), """
+                package sample;
+                public interface SourceContract {
+                    /** Work on a value. */
+                    String work(String value);
+                }
+                """);
+        Files.writeString(MAIN.resolve("sample/SourceImplementation.java"), """
+                package sample;
+                public class SourceImplementation implements SourceContract {
+                    /** Apply the implementation. */
+                    @Override
+                    public String work(String value) {
+                        String first = value.trim();
+                        String second = first.toUpperCase();
+                        String third = second + "!";
+                        return third;
+                    }
+                    public String unrelated() {
+                        return "unrelated";
+                    }
+                }
+                """);
+        Files.writeString(MAIN.resolve("sample/SourceConsumer.java"), """
+                package sample;
+                public class SourceConsumer {
+                    public String call(SourceContract service) {
+                        String saved = service.work("first");
+                        return service.work(saved);
+                    }
+                }
+                """);
         Files.writeString(TEST.resolve("sample/SelectionTest.java"), """
                 package sample;
                 public class SelectionTest {
@@ -179,6 +211,73 @@ class InsightSemanticTest {
         if (!focused && command.equals(List.of("find", "callers"))) {
             assertTrue(discovered.output().contains("SelectionTest"), discovered.output());
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void implementationSourceExpandsOnlyWhenRequested(boolean focused) throws Exception {
+        for (var options : List.of(List.of("--source"), List.of("-s"), List.of("--source=type"), List.of("--source", "unit"))) {
+            var command = new ArrayList<>(List.of("find", "impl"));
+            command.addAll(options);
+            var result = run(focused, command, "sample.SourceContract.work");
+            assertEquals(0, result.status(), result.error());
+            assertEquals("", result.error());
+            assertTrue(result.output().contains("Apply the implementation."), result.output());
+            assertTrue(result.output().contains("return third;"), result.output());
+            boolean expanded = options.contains("--source=type") || options.contains("unit");
+            assertEquals(expanded, result.output().contains("return \"unrelated\";"), result.output());
+            assertEquals(options.contains("unit"), result.output().contains("package sample;"), result.output());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void implementationSourceReadsEachMatchingType(boolean focused) throws Exception {
+        var result = run(focused, List.of("find", "impl", "--source"), "sample.SourceContract");
+        assertEquals(0, result.status(), result.error());
+        assertEquals("", result.error());
+        assertTrue(result.output().contains("class SourceImplementation implements SourceContract"), result.output());
+        assertTrue(result.output().contains("return third;"), result.output());
+        assertTrue(result.output().contains("return \"unrelated\";"), result.output());
+        assertFalse(result.output().contains("package sample;"), result.output());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void searchesReadTheirMatchesWithoutAnotherDescription(boolean focused) throws Exception {
+        for (var query : List.of(
+                List.of("find", "declarations", "--kind", "method", "-e", "^work$", "--source", "sample.SourceImplementation"),
+                List.of("find", "usages", "--source", "sample.SourceContract.work"),
+                List.of("find", "callers", "--source", "sample.SourceContract.work"),
+                List.of("find", "callees", "--source", "sample.SourceConsumer.call"),
+                List.of("find", "supertypes", "--source", "sample.SourceImplementation"))) {
+            var result = run(focused, query.subList(0, query.size() - 1), query.getLast());
+            assertEquals(0, result.status(), query + "\n" + result.error());
+            assertEquals("", result.error());
+            assertFalse(result.output().contains("return \"unrelated\";"), result.output());
+            var expected = switch (query.get(1)) {
+                case "declarations" -> "return third;";
+                case "supertypes" -> "String work(String value);";
+                default -> "return service.work(saved);";
+            };
+            assertTrue(result.output().contains(expected), result.output());
+            if (query.get(1).equals("callers") || query.get(1).equals("callees")) {
+                assertTrue(result.output().contains("sample.SourceConsumer.call(sample.SourceContract) -> sample.SourceContract.work(java.lang.String)"),
+                        result.output());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void declarationSearchCanReadAttachedDependencySource(boolean focused) throws Exception {
+        var result = run(focused, List.of("find", "declarations", "--external", "--kind", "method", "-e", "^nestedValue$", "--source"),
+                "sample.dependency.DependencySource");
+        assertEquals(0, result.status(), result.error());
+        assertEquals("", result.error());
+        assertTrue(result.output().contains("Read the nested value."), result.output());
+        assertTrue(result.output().contains("return \"nested\";"), result.output());
+        assertFalse(result.output().contains("record ExplicitSource"), result.output());
     }
 
     @ParameterizedTest

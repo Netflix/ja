@@ -87,6 +87,31 @@ class InsightOutputTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"declarations", "usages", "callers", "callees", "supertypes"})
+    void expandedSearchesPreserveNumericSourceOrderAndDeduplicateContexts(String question, @TempDir Path directory) throws Exception {
+        var lines = IntStream.rangeClosed(1, 12).mapToObj(line -> "example.Root(Root.java:" + line + "): row " + line).toList();
+        var rows = IntStream.rangeClosed(1, 12).mapToObj(line -> "{\"text\":\"" + lines.get(line - 1)
+                + "\",\"origin\":{\"kind\":\"source\",\"location\":\"/source/Root.java\",\"line\":" + line + "}}")
+                .collect(Collectors.joining(","));
+        var result = run(directory, true, new ResultJist(rows, "", "", 0),
+                List.of("find", question, "example.Root", "--source"));
+        assertEquals(0, result.status(), result.error());
+        assertEquals(String.join("\n", lines) + "\n", result.output());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void expandedSearchesMergeOverlappingExcerptsButRetainDistinctDefinitions(boolean distinctDefinitions,
+            @TempDir Path directory) throws Exception {
+        var result = run(directory, true, new SourceExcerptJist(distinctDefinitions),
+                List.of("find", "callers", "example.Root", "--source"));
+        var lines = IntStream.rangeClosed(1, 12).mapToObj(line -> "example.Root(Root.java:" + line + "): row " + line)
+                .collect(Collectors.joining("\n", "", "\n"));
+        assertEquals(0, result.status(), result.error());
+        assertEquals(lines.repeat(distinctDefinitions ? 2 : 1), result.output());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"doc", "describe"})
     void documentationRetainsRepeatedSourceLines(String command, @TempDir Path directory) throws Exception {
         var rows = IntStream.rangeClosed(1, 4).mapToObj(line -> "{\"text\":\"example.Root:  *\","
@@ -211,6 +236,28 @@ class InsightOutputTest {
             }
             if (!diagnostic.isEmpty()) err.println(diagnostic);
             return status;
+        }
+    }
+
+    private record SourceExcerptJist(boolean distinctDefinitions) implements ToolProvider, OptionChecker {
+        @Override public String name() { return "jist"; }
+        @Override public int isSupportedOption(String option) {
+            return switch (option) {
+                case "--class-path", "--format" -> 1;
+                default -> -1;
+            };
+        }
+        @Override public int run(PrintWriter out, PrintWriter err, String... args) {
+            var arguments = List.of(args);
+            boolean first = arguments.get(arguments.indexOf("--class-path") + 1).equals(":first");
+            String definition = distinctDefinitions ? first ? "first" : "second" : "shared";
+            int start = distinctDefinitions || !first ? 1 : 7;
+            int end = distinctDefinitions || first ? 12 : 9;
+            var rows = IntStream.rangeClosed(start, end).mapToObj(line -> "{\"text\":\"example.Root(Root.java:" + line
+                    + "): row " + line + "\",\"origin\":{\"kind\":\"source\",\"location\":\"/source/Root.java\","
+                    + "\"classLocation\":\"/" + definition + "/Root.class\",\"line\":" + line + "}}")
+                    .collect(Collectors.joining(","));
+            return new ResultJist(rows, "", "", 0).run(out, err, args);
         }
     }
 

@@ -32,6 +32,7 @@ import javax.tools.OptionChecker;
 import com.netflix.tools.cli.CommandLine.Completion;
 import com.netflix.tools.cli.CommandLine.CompletionRequest;
 import com.netflix.tools.cli.CommandLine.ToolInvocation;
+import com.netflix.tools.ja.Command;
 import com.netflix.tools.ja.Command.Category;
 import com.netflix.tools.ja.CommandRunner;
 import com.netflix.tools.ja.ToolCatalog;
@@ -52,6 +53,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -85,6 +87,58 @@ class CodeInsightTest {
         assertEquals(List.of("file", "member", "module", "origin", "type", "types"), complete(List.of("describe"), ""));
         assertEquals(List.of("callees", "callers", "declarations", "impl", "supertypes", "usages"), complete(List.of("find"), ""));
         assertEquals(List.of("impl"), complete(List.of("find"), "im"));
+    }
+
+    @Test
+    void findSourceOptionsPreserveTheSelectedQuestionAndSubject() throws Exception {
+        for (var question : List.of("declarations", "usages", "callers", "callees", "impl", "supertypes")) {
+            var scopes = question.equals("usages") ? List.of("body", "definition", "type", "unit")
+                    : List.of("none", "body", "signature", "doc", "definition", "symbol", "type", "unit");
+            var options = new ArrayList<>(List.of(List.of("--source"), List.of("-s")));
+            for (var scope : scopes) {
+                for (var option : List.of("--source", "-s")) {
+                    options.add(List.of(option, scope));
+                    options.add(List.of(option + "=" + scope));
+                }
+            }
+            for (var option : options) {
+                for (boolean before : List.of(false, true)) {
+                    var arguments = new ArrayList<>(List.of("find", question, "--external"));
+                    if (before) arguments.addAll(option);
+                    arguments.add("example.Store.save");
+                    if (!before) arguments.addAll(option);
+                    var invocation = JaInvocation.parse(Path.of(""), arguments.toArray(String[]::new));
+                    var request = assertInstanceOf(Command.Find.class, invocation.command()).request();
+                    assertEquals(question, request.question().name().toLowerCase());
+                    assertEquals("example.Store.save", request.target());
+                    String scope = option.size() == 2 ? option.getLast()
+                            : option.getFirst().contains("=") ? option.getFirst().split("=", 2)[1] : "definition";
+                    assertEquals(Optional.of(scope), request.sourceScope());
+                }
+            }
+        }
+    }
+
+    @Test
+    void completesFindSourceScopesAndSubjects(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("module-info.java"), "module example.app {}");
+        for (var question : List.of("declarations", "usages", "callers", "callees", "impl", "supertypes")) {
+            assertEquals(List.of("type"), complete(List.of("find", question, "--source"), "ty"));
+            var scope = new CompletionRequest(new ToolInvocation(directory, List.of("find", question)), "--source=def");
+            assertEquals(List.of("--source=definition"), Ja.complete(scope, ToolRuntime.of()).stream()
+                    .map(Completion::value).toList(), question);
+            if (question.equals("declarations")) continue;
+            for (var options : List.of(List.of("--source"), List.of("-s"), List.of("--source=type"),
+                    List.of("--external", "--source", "definition"))) {
+                var arguments = new ArrayList<>(List.of("find", question));
+                arguments.addAll(options);
+                var jist = new Probe("jist");
+                var request = new CompletionRequest(new ToolInvocation(directory, arguments), "java.lang.Str");
+                assertEquals(List.of("java.lang.String"), Ja.complete(request, ToolRuntime.of(new Probe("jig"), jist)).stream()
+                        .map(Completion::value).toList(), arguments.toString());
+                assertEquals("java.lang.Str", jist.arguments.getLast());
+            }
+        }
     }
 
     @Test
