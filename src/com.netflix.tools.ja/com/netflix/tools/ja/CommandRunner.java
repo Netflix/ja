@@ -27,6 +27,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -59,7 +60,11 @@ import com.netflix.tools.ja.project.ProjectSelection.Origin;
 import com.netflix.tools.ja.project.ProjectSelection.SelectedProjects;
 import com.netflix.tools.ja.project.ProjectTarget;
 import com.netflix.tools.json.Json;
+import com.netflix.tools.json.JsonNumber;
+import com.netflix.tools.json.JsonObject;
 import com.netflix.tools.json.JsonParseException;
+import com.netflix.tools.json.JsonString;
+import com.netflix.tools.json.JsonValue;
 import com.netflix.tools.json.JsonValueException;
 
 /**
@@ -423,13 +428,22 @@ public final class CommandRunner {
         if (expandedSearch) {
             rows = rows.sorted(InsightRow.sourceOrder());
         }
+        int status = !failures.isEmpty() ? failures.getFirst().status() : successful || declarationSearch ? 0 : 1;
+        if (commandLine.command() instanceof Command.Find(var request) && request.format() == FindRequest.Format.JSON) {
+            boolean reportAbsent = failures.isEmpty() && (!successful && !declarationSearch || commandLine.verbose());
+            var diagnostics = results.stream()
+                    .filter(result -> result.status() != 0 || !result.error().isBlank())
+                    .filter(result -> !result.notFound() || reportAbsent)
+                    .map(CommandRunner::insightDiagnostic).toList();
+            FindJsonOutput.write(out, rows.map(InsightRow::data).toList(), status, diagnostics);
+            return OptionalInt.of(status);
+        }
         var rendered = rows.map(row -> row.render(declarationSearch ? commandLine.workingDirectory() : null));
         if (listing && !expandedSearch) {
             rendered = rendered.sorted();
         }
         rendered.forEach(out::println);
-        return OptionalInt.of(!failures.isEmpty() ? failures.getFirst().status()
-                : successful || declarationSearch ? 0 : 1);
+        return OptionalInt.of(status);
     }
 
     private InsightResult runInsightContext(
@@ -570,7 +584,7 @@ public final class CommandRunner {
                                         source.get("lineCount").asInt(),
                                         range.get("startLine").asInt(),
                                         range.get("endLine").asInt());
-                            })))
+                            }), insightMetadata(result)))
                     .toList();
             int reportedStatus = document.tryGet("exitCode").map(value -> value.asInt()).orElse(status);
             if (reportedStatus != status) {
@@ -672,6 +686,24 @@ public final class CommandRunner {
         };
     }
 
+    // JSON values have no value equality; Java scalars preserve cross-context row deduplication.
+    private static Map<String, String> insightMetadata(JsonValue row) {
+        var metadata = new LinkedHashMap<String, String>();
+        for (var field : List.of("unit", "kind", "content", "caller", "callee")) {
+            row.tryGet(field).ifPresent(value -> metadata.put(field, value.asString()));
+        }
+        return Map.copyOf(metadata);
+    }
+
+    private static JsonValue insightDiagnostic(InsightResult result) {
+        var diagnostic = new LinkedHashMap<String, JsonValue>();
+        if (result.target() != null) diagnostic.put("project", JsonString.of(result.target().selector()));
+        diagnostic.put("kind", JsonString.of(result.notFound() ? "not_found" : result.status() == 0 ? "warning" : "error"));
+        diagnostic.put("message", JsonString.of(result.error().isBlank()
+                ? "query failed with status " + result.status() : result.error().strip()));
+        return JsonObject.of(diagnostic);
+    }
+
     private static void printInsightError(InsightResult result, PrintStream err) {
         var diagnostic = result.error().strip();
         err.println("ja: " + result.target().selector() + ": "
@@ -688,7 +720,35 @@ public final class CommandRunner {
         }
     }
 
-    private record InsightRow(String text, Optional<String> symbol, Optional<InsightOrigin> origin, Optional<InsightSource> source) {
+    private record InsightRow(String text, Optional<String> symbol, Optional<InsightOrigin> origin, Optional<InsightSource> source,
+            Map<String, String> metadata) {
+        JsonValue data() {
+            var row = new LinkedHashMap<String, JsonValue>();
+            row.put("text", JsonString.of(text));
+            symbol.ifPresent(value -> row.put("symbol", JsonString.of(value)));
+            metadata.forEach((field, value) -> row.put(field, JsonString.of(value)));
+            origin.ifPresent(value -> {
+                var fields = new LinkedHashMap<String, JsonValue>();
+                fields.put("kind", JsonString.of(value.kind()));
+                put(fields, "system", value.system());
+                put(fields, "module", value.module());
+                put(fields, "version", value.version());
+                put(fields, "location", value.location());
+                put(fields, "classLocation", value.classLocation());
+                if (value.line() != null) fields.put("line", JsonNumber.of(value.line()));
+                row.put("origin", JsonObject.of(fields));
+            });
+            source.ifPresent(value -> row.put("source", JsonObject.of(Map.of(
+                    "location", JsonString.of(value.location()), "lineCount", JsonNumber.of(value.lineCount()),
+                    "range", JsonObject.of(Map.of("startLine", JsonNumber.of(value.startLine()),
+                            "endLine", JsonNumber.of(value.endLine())))))));
+            return JsonObject.of(row);
+        }
+
+        private static void put(Map<String, JsonValue> fields, String name, String value) {
+            if (value != null) fields.put(name, JsonString.of(value));
+        }
+
         static Comparator<InsightRow> sourceOrder() {
             var text = Comparator.nullsFirst(Comparator.<String>naturalOrder());
             var origins = Comparator.comparing(InsightOrigin::kind, text)
@@ -847,17 +907,31 @@ public final class CommandRunner {
         }
         if (commandLine.command() instanceof Command.Find(var request)) {
             var arguments = request.arguments();
+            var diagnostics = new ArrayList<JsonValue>();
             if (request.question() == FindRequest.Question.IMPL) {
                 var selection = runInsightInvocation(null, arguments,
                         (selected, selectedOut, selectedErr) -> toolRunner.run(
                                 toolInvocation(commandLine, "jist", selected), resolutionArguments, resolved, in, selectedOut, selectedErr));
                 if (!selection.error().isBlank()) err.println(selection.error().stripTrailing());
+                if (selection.status() != 0 || !selection.error().isBlank()) diagnostics.add(insightDiagnostic(selection));
                 if (selection.status() != 0) {
+                    if (request.format() == FindRequest.Format.JSON) {
+                        FindJsonOutput.write(out, List.of(), selection.status(), diagnostics);
+                    }
                     return selection.status();
                 }
                 arguments = request.implementationArguments(selection.rows().stream().map(InsightRow::symbolName).toList());
             }
             var sourceArguments = InsightSearchCoordinator.arguments(request.search(), arguments);
+            if (request.format() == FindRequest.Format.JSON) {
+                var result = runInsightInvocation(null, sourceArguments,
+                        (selected, selectedOut, selectedErr) -> toolRunner.run(
+                                toolInvocation(commandLine, "jist", selected), resolutionArguments, resolved, in, selectedOut, selectedErr));
+                if (!result.error().isBlank()) err.println(result.error().stripTrailing());
+                if (result.status() != 0 || !result.error().isBlank()) diagnostics.add(insightDiagnostic(result));
+                FindJsonOutput.write(out, result.rows().stream().distinct().map(InsightRow::data).toList(), result.status(), diagnostics);
+                return result.status();
+            }
             return toolRunner.run(toolInvocation(commandLine, "jist", sourceArguments), resolutionArguments,
                     resolved, in, out, err);
         }

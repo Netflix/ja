@@ -28,6 +28,8 @@ The working directory selects the build and focus; `-C <directory>` changes it. 
 
 `find declarations` accepts literal name fragments, `-i` for case-insensitive matching, `-e <expression>` for regular expressions, and `--kind` to restrict declaration kinds. Use the returned Java names in follow-up queries, without module prefixes or parenthesized locations. Qualify a name when ambiguous.
 
+Add `--format json` to `find` for compact structured results, including grouped source context and explicit caller/callee relationships. It preserves the same search and context selection; check `exitCode` and `diagnostics` before treating results as complete.
+
 `find` searches project sources by default. `--external` adds dependencies; `--all` also adds JDK code. These widen the search, not name resolution: named dependency and JDK symbols are already available to `describe` and `doc`.
 
 ## Read only what you need

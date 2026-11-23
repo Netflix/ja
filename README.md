@@ -99,6 +99,15 @@ Declaration and hierarchy searches expand each matching declaration; reference a
 
 Use `ja find declarations <name>` to discover declarations by a literal simple-name fragment. Add `-i` for case-insensitive matching, or use `ja find declarations -e '<expression>' [<owner-or-namespace>]` for a Java regular expression. Expressions match anywhere unless anchored, and repeatable `-e` options form a union. Use `ja describe types <type-or-file>` for referenced type identities and `ja describe origin <symbol>` to locate resolved source or artifacts. Results include compact stacktrace-style origins by default: resolved module names and versions, or containing archives for class-path code. `describe origin` expands these to full resolution locations. Run `ja skill ja` for the complete navigation guide.
 
+Add `--format json` to any `find` question for compact structured output:
+
+```sh
+ja find impl example.Store.save --context --format json
+ja find callers example.Store.save --format json
+```
+
+JSON groups matches by compilation unit and resolution origin, keeping distinct definitions separate while removing duplicates across project contexts. Declaration matches include `symbol`, `kind`, and available source `range` coordinates; call matches include `caller`, `callee`, and available `line` coordinates. Consecutive source lines become a single `text` block with its starting `line`. Source locations and file line counts are included when available. The version 1 `ja.find` envelope ends with `exitCode` and `diagnostics`, retaining partial results if a context fails. Diagnostics remain available on standard error too. Text remains the default; format does not change the search or requested context.
+
 ## Quick start
 
 Initialize the current directory as a module, declare its main class, and add a dependency by Java module name:

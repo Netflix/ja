@@ -142,6 +142,31 @@ class CodeInsightTest {
     }
 
     @Test
+    void findFormatsDoNotChangeTheQuestionSubjectOrSourceScope() throws Exception {
+        for (var question : List.of("declarations", "usages", "callers", "callees", "impl", "supertypes")) {
+            for (var format : List.of("text", "json")) {
+                for (var option : List.of(List.of("--format", format), List.of("--format=" + format))) {
+                    for (boolean before : List.of(false, true)) {
+                        var arguments = new ArrayList<>(List.of("find", question, "--external", "-c", "type"));
+                        if (before) arguments.addAll(option);
+                        arguments.add("example.Store.save");
+                        if (!before) arguments.addAll(option);
+                        var parsed = JaInvocation.parse(Path.of(""), arguments.toArray(String[]::new));
+                        var request = assertInstanceOf(Command.Find.class, parsed.command()).request();
+                        assertEquals(format.toUpperCase(java.util.Locale.ROOT), request.format().name());
+                        assertEquals("example.Store.save", request.target());
+                        assertEquals(Optional.of("type"), request.sourceScope());
+                        assertEquals("EXTERNAL", request.search().name());
+                    }
+                }
+            }
+            assertEquals(List.of("json"), complete(List.of("find", question, "--format"), "j"));
+            var request = new CompletionRequest(new ToolInvocation(List.of("find", question)), "--format=j");
+            assertEquals(List.of("--format=json"), Ja.complete(request, ToolRuntime.of()).stream().map(Completion::value).toList());
+        }
+    }
+
+    @Test
     void advertisesContextWithoutAdvertisingCompatibilityAliases() {
         for (var command : List.of(List.of("describe", "member"), List.of("find", "callers"))) {
             var request = new CompletionRequest(new ToolInvocation(command), "-");
