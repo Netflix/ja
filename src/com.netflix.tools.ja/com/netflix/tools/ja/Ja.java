@@ -298,6 +298,10 @@ public final class Ja {
                         arguments.subList(0, commandIndex));
             }
             if (!commandArguments.isEmpty() && command.equals("describe")) {
+                var choices = COMMAND_LINE.complete(new CompletionRequest(prepared, request.current()));
+                if (!choices.isEmpty()) {
+                    return choices;
+                }
                 for (var subject : DescribeRequest.Subject.values()) {
                     if (subject.command().equals(commandArguments.getFirst())
                             && subject.completesTarget(commandArguments.subList(1, commandArguments.size()))) {

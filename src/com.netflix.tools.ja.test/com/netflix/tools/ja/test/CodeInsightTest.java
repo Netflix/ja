@@ -144,6 +144,29 @@ class CodeInsightTest {
     }
 
     @Test
+    void bareSourceReadsTheSelectedDeclaration(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("module-info.java"), "module example.app {}");
+        for (var subject : List.of("module", "type", "member", "file")) {
+            String target = subject.equals("file") ? "Store.java" : "example.Store.save";
+            for (var option : List.of("--source", "-s")) {
+                for (var tail : List.of(List.of(option, target), List.of(target, option))) {
+                    var arguments = new ArrayList<>(List.of("describe", subject));
+                    arguments.addAll(tail);
+                    var jist = new Probe("jist");
+                    var errors = new ByteArrayOutputStream();
+                    int result = new CommandRunner(ModuleLayer.boot(), ToolRuntime.of(new Probe("jig"), jist),
+                            new ToolCatalog(List.of()), () -> null).run(
+                                    JaInvocation.parse(directory, arguments.toArray(String[]::new)),
+                                    InputStream.nullInputStream(), new PrintStream(new ByteArrayOutputStream()), new PrintStream(errors));
+                    assertEquals(0, result, errors.toString());
+                    assertEquals(List.of("--source", "definition", subject.equals("file") ? directory.resolve(target).toString() : target),
+                            jist.arguments.subList(jist.arguments.size() - 3, jist.arguments.size()), arguments.toString());
+                }
+            }
+        }
+    }
+
+    @Test
     void sourceScopesExpandTheSelectedSubjectInItsCompilationContext(@TempDir Path directory) throws Exception {
         Files.writeString(directory.resolve("module-info.java"), "module example.app {}");
         for (var subject : List.of("module", "type", "member", "file")) {
@@ -213,18 +236,22 @@ class CodeInsightTest {
         jig.resolvedArguments = List.of("--class-path", archive.toString(), "--source-path", sourceArchive.toString());
         var tools = ToolRuntime.of(jig, ToolProvider.findFirst("jist").orElseThrow());
 
-        for (var scope : List.of("definition", "type", "unit")) {
+        for (List<String> options : List.of(List.<String>of(), List.of("--source"), List.of("-s"),
+                List.of("--source", "definition"), List.of("--source", "type"), List.of("--source", "unit"))) {
+            String scope = options.isEmpty() ? "doc" : options.size() == 1 ? "definition" : options.getLast();
+            var arguments = new ArrayList<>(List.of("describe", "member", "dependency.Library.load"));
+            arguments.addAll(options);
             var output = new ByteArrayOutputStream();
             int result = new CommandRunner(ModuleLayer.boot(), tools, new ToolCatalog(List.of()), () -> null).run(
-                    JaInvocation.parse(directory, new String[] {"describe", "member", "dependency.Library.load", "--source", scope}),
+                    JaInvocation.parse(directory, arguments.toArray(String[]::new)),
                     InputStream.nullInputStream(), new PrintStream(output), new PrintStream(errors));
 
             assertEquals(0, result, errors.toString());
             assertEquals("", errors.toString());
             var text = output.toString();
             assertTrue(text.contains("Read the attached values."), text);
-            assertTrue(text.contains("return List.of(\"attached\");"), text);
-            assertEquals(!scope.equals("definition"), text.contains("public class Library {"), text);
+            assertEquals(!scope.equals("doc"), text.contains("return List.of(\"attached\");"), text);
+            assertEquals(scope.equals("type") || scope.equals("unit"), text.contains("public class Library {"), text);
             assertEquals(scope.equals("unit"), text.contains("import java.util.List;"), text);
             assertEquals(scope.equals("unit"), text.contains("class Companion {}"), text);
         }
@@ -260,7 +287,8 @@ class CodeInsightTest {
         var jist = new Probe("jist");
         var tools = ToolRuntime.of(new Probe("jig"), jist);
         Files.writeString(directory.resolve("Store.java"), "class Store {}");
-        for (var options : List.of(List.of("--source", "definition"), List.of("--source=type"), List.of("-s", "unit"), List.of("-s=definition"))) {
+        for (var options : List.of(List.of("--source"), List.of("-s"), List.of("--source", "definition"),
+                List.of("--source=type"), List.of("-s", "unit"), List.of("-s=definition"))) {
             var arguments = new ArrayList<>(List.of("-p", "app", "describe", "member"));
             arguments.addAll(options);
             var request = new CompletionRequest(new ToolInvocation(directory, arguments), "java.lang.Str");

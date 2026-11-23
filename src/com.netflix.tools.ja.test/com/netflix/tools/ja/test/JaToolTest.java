@@ -69,6 +69,58 @@ class JaToolTest {
     }
 
     @Test
+    void describesTheNarrowSourceRequestAndItsOptionalExpansion() {
+        var described = assertInstanceOf(JaTool.class, ja);
+        var member = commandLine(commandLine(described, "describe"), "member");
+        var source = option(member, "--source");
+        for (var arguments : List.of(List.of("example.Store.save", "--source"),
+                List.of("--source", "example.Store.save"))) {
+            var parsed = member.parse(new ToolInvocation(arguments));
+            assertTrue(parsed.contains(source));
+            assertEquals(List.of(), parsed.values(source));
+            assertEquals(List.of("example.Store.save"), parsed.operands());
+        }
+        assertEquals(List.of("type"), member.parse("example.Store.save", "--source", "type").values(source));
+        Result help = run("describe", "member", "--help");
+        assertEquals(0, help.exitCode(), help.error());
+        assertTrue(help.output().contains("-s, --source[=<SCOPE>]"), help.output());
+        assertTrue(help.output().contains("selected declaration"), help.output());
+        assertTrue(help.output().contains("without --source: doc"), help.output());
+    }
+
+    @Test
+    void sourceRequestsReadOnlyTheSelectedDeclarationUntilExpanded(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("module-info.java"), "module example.store {}\n");
+        var source = directory.resolve("example/Store.java");
+        Files.createDirectories(source.getParent());
+        Files.writeString(source, """
+                package example;
+                public class Store {
+                    /** Save a value. */
+                    public int save() {
+                        return 42;
+                    }
+                    public int other() {
+                        return -7;
+                    }
+                }
+                """);
+        for (var options : List.of(List.<String>of(), List.of("--source"), List.of("-s"),
+                List.of("--source", "definition"), List.of("--source=type"), List.of("--source", "unit"))) {
+            var arguments = new ArrayList<>(List.of("-C", directory.toString(), "describe", "member", "example.Store.save"));
+            arguments.addAll(options);
+            Result result = run(arguments.toArray(String[]::new));
+            assertEquals(0, result.exitCode(), result.error());
+            assertTrue(result.output().contains("Save a value."), result.output());
+            assertTrue(result.output().contains("int save()"), result.output());
+            assertEquals(!options.isEmpty(), result.output().contains("return 42;"), result.output());
+            boolean expanded = options.contains("--source=type") || options.contains("unit");
+            assertEquals(expanded, result.output().contains("return -7;"), result.output());
+            assertEquals(options.contains("unit"), result.output().contains("package example;"), result.output());
+        }
+    }
+
+    @Test
     void describesItsOwnedCommandLine() {
         var described = assertInstanceOf(JaTool.class, ja);
 

@@ -27,7 +27,7 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
     public enum Subject {
         MODULE("module", "Describe a Java module", List.of("--kind", "module")),
         TYPE("type", "Describe a Java type and its API", List.of("--kind", "type", "--kind", "method", "--kind", "field")),
-        MEMBER("member", "Describe a method or field", List.of("--kind", "method", "--kind", "field")),
+        MEMBER("member", "Show a method or field's signature and Javadoc", List.of("--kind", "method", "--kind", "field")),
         FILE("file", "Describe declarations in a source or class file", List.of("--kind", "type", "--kind", "method", "--kind", "field")),
         TYPES("types", "List resolved types for a Java type or source file", List.of("--referenced-types")),
         ORIGIN("origin", "Show where a Java symbol is resolved", List.of());
@@ -82,7 +82,7 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
             }
             String argument = arguments.getFirst();
             int equals = argument.indexOf('=');
-            return equals > 0 && isSourceOption(argument.substring(0, equals))
+            return isSourceOption(argument) || equals > 0 && isSourceOption(argument.substring(0, equals))
                     && SOURCE_SCOPES.contains(argument.substring(equals + 1));
         }
 
@@ -126,11 +126,10 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
                 }
                 if (equals >= 0) {
                     sourceScope = argument.substring(equals + 1);
+                } else if (index + 1 < arguments.size() && SOURCE_SCOPES.contains(arguments.get(index + 1))) {
+                    sourceScope = arguments.get(++index);
                 } else {
-                    if (++index >= arguments.size()) {
-                        throw new IllegalArgumentException("--source requires a scope");
-                    }
-                    sourceScope = arguments.get(index);
+                    sourceScope = "definition";
                 }
             } else if (argument.startsWith("-") || target != null) {
                 throw usage();
@@ -149,7 +148,7 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
     }
 
     private static IllegalArgumentException usage() {
-        return new IllegalArgumentException("Usage: ja describe <module|type|member|file|types|origin> [--source <scope>] <subject>");
+        return new IllegalArgumentException("Usage: ja describe <module|type|member|file|types|origin> [--source[=<scope>]] <subject>");
     }
 
     List<String> arguments(Path workingDirectory) {

@@ -45,10 +45,10 @@ final class JaOptions {
     static ToolOption describeSource(DescribeRequest.Subject subject) {
         return ToolOption.builder("--source")
                 .alias("-s")
-                .argument("SCOPE")
+                .optionalArgument("SCOPE")
                 .choices(DescribeRequest.SOURCE_SCOPES.toArray(String[]::new))
-                .description("Read source at scope: " + String.join(", ", DescribeRequest.SOURCE_SCOPES)
-                        + " (default: " + subject.defaultSourceScope() + ")")
+                .description("Read the selected declaration (definition); type or unit expands context; default without --source: "
+                        + subject.defaultSourceScope() + ". Other scopes: none, body, signature, doc, symbol")
                 .build();
     }
 
