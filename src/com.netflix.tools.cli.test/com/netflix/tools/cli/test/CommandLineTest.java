@@ -348,6 +348,29 @@ class CommandLineTest {
     }
 
     @Test
+    void hiddenAliasesShareValuesWithoutAppearingInHelpOrOptionCompletion() {
+        for (boolean optional : List.of(false, true)) {
+            var builder = ToolOption.builder("--context").alias("-c")
+                    .hiddenAlias("--source").hiddenAlias("-s").choices("definition", "type", "unit");
+            var context = (optional ? builder.optionalArgument("SCOPE") : builder.argument("SCOPE")).build();
+            var commandLine = CommandLine.builder().option(context).build();
+            assertFalse(context.hidden());
+            for (var name : List.of("--context", "-c", "--source", "-s")) {
+                assertEquals(List.of("type"), commandLine.parse(name, "type").values(context), name);
+                assertEquals(List.of("unit"), commandLine.parse(name + "=unit").values(context), name);
+                assertEquals(optional ? 0 : 1, commandLine.isSupportedOption(name), name);
+                assertEquals(List.of("type"), commandLine.complete(List.of(name, "ty")).stream()
+                        .map(Completion::value).toList(), name);
+            }
+            assertTrue(commandLine.help("tool").contains("-c, --context"));
+            assertFalse(commandLine.help("tool").contains("--source"));
+            assertFalse(commandLine.help("tool").contains("-s"));
+            assertEquals(List.of("--context", "-c"), commandLine.complete(List.of("-")).stream()
+                    .map(Completion::value).toList());
+        }
+    }
+
+    @Test
     void versionIsAnOptInCommandLineConvention(@TempDir Path directory) throws Exception {
         Path source = Files.createDirectories(directory.resolve("src/versioned.probe"));
         Files.writeString(source.resolve("module-info.java"), "module versioned.probe {}\n");
