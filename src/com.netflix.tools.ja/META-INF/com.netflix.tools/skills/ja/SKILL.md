@@ -73,16 +73,16 @@ Choose the command according to the question:
 - `find impl` finds subtypes of a type or overriding methods.
 - `find supertypes` finds direct and indirect parent types.
 
-Choose the narrowest symbol and source scope that answer the question. Selection and source scope are independent: keep the same subject and change `--source` (`-s`) when you need its implementation or surrounding code. This works for project and attached dependency sources alike:
+Choose the narrowest symbol and source scope that answer the question. A member's default view is its signature and Javadoc. Add `--source` (`-s`) to read its complete declaration and implementation. Keep that member selected when expanding to surrounding code. This works for project and attached dependency sources alike:
 
 ```bash
 ja describe member example.Store.save
-ja describe member example.Store.save --source definition
-ja describe member example.Store.save --source type
-ja describe member example.Store.save --source unit
+ja describe member example.Store.save --source
+ja describe member example.Store.save --source=type
+ja describe member example.Store.save --source=unit
 ```
 
-`describe module`, `type`, `member`, and `file` accept these scopes:
+Bare `--source` selects `definition`. `describe module`, `type`, `member`, and `file` also accept an explicit scope as `--source=scope` or `--source scope`:
 
 | Scope | Source shown |
 | --- | --- |
@@ -95,7 +95,7 @@ ja describe member example.Store.save --source unit
 | `type` | Outermost enclosing type, including Javadoc |
 | `unit` | Entire compilation unit, including imports and sibling top-level types |
 
-Defaults are `definition` for modules, `doc` for members, and `signature` for types and files. Describing a member already includes its Javadoc; select `--source definition` when the question is about implementation behavior.
+Without `--source`, defaults are `definition` for modules, `doc` for members, and `signature` for types and files. Describing a member already includes its Javadoc; add `--source` when the question needs its implementation.
 
 Named dependency and JDK symbols resolve through `describe` and `doc` using the selected context's inputs, without a widening flag. If you do not know a declaration's qualified name, use `find declarations` to discover it, then use the returned name in follow-up queries. Use a fully qualified type or member when a simple name is ambiguous. Command completion can supply symbols and project selectors when shell completions are installed.
 

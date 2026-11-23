@@ -74,16 +74,18 @@ $ cowsay 'Holy cow, Java modules!'
 
 ## Explore Java code
 
-`ja describe` separates the symbol you select from how much source you read. Start with a member's signature and Javadoc, then keep that member selected while expanding to its implementation, enclosing type, or entire compilation unit:
+`ja describe` separates the symbol you select from how much source you read. A member's default view is its signature and Javadoc. Add `--source` to read that declaration's implementation, keeping the same member selected when more context is needed:
 
 ```sh
 ja describe member example.Store.save
-ja describe member example.Store.save --source definition
-ja describe member example.Store.save --source type
-ja describe member example.Store.save --source unit
+ja describe member example.Store.save --source
+ja describe member example.Store.save --source=type
+ja describe member example.Store.save --source=unit
 ```
 
-This works for project code and attached dependency sources. `--source` (`-s`) is available on `describe module`, `type`, `member`, and `file`, with the same scopes as `jist`: `none`, `body`, `signature`, `doc`, `definition`, `symbol`, `type`, and `unit`. The defaults are `definition` for modules, `doc` for members, and `signature` for types and files. `definition` includes the selected declaration's Javadoc and implementation; `type` expands to the outermost enclosing type; `unit` includes imports and sibling top-level types.
+This works for project code and attached dependency sources. Bare `--source` (`-s`) selects `definition`, including the selected declaration's Javadoc and implementation. `type` expands to the outermost enclosing type; `unit` includes imports and sibling top-level types. Explicit scopes accept either `--source=scope` or `--source scope`.
+
+`--source` is available on `describe module`, `type`, `member`, and `file`, with the same scopes as `jist`: `none`, `body`, `signature`, `doc`, `definition`, `symbol`, `type`, and `unit`. Without the option, defaults remain `definition` for modules, `doc` for members, and `signature` for types and files.
 
 Use `ja find declarations <name>` to discover declarations by a literal simple-name fragment. Add `-i` for case-insensitive matching, or use `ja find declarations -e '<expression>' [<owner-or-namespace>]` for a Java regular expression. Expressions match anywhere unless anchored, and repeatable `-e` options form a union. Use `ja describe types <type-or-file>` for referenced type identities and `ja describe origin <symbol>` to locate resolved source or artifacts. Results include compact stacktrace-style origins by default: resolved module names and versions, or containing archives for class-path code. `describe origin` expands these to full resolution locations. Run `ja skill ja` for the complete navigation guide.
 
