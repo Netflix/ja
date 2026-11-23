@@ -184,7 +184,8 @@ class InsightOutputTest {
     void jsonGroupsSourceWithoutRepeatingPrefixesAndOrigins(boolean global, @TempDir Path directory) throws Exception {
         var rows = IntStream.rangeClosed(1, 12).mapToObj(line -> "{\"text\":\"decorated row " + line
                 + "\",\"unit\":\"example.Root\",\"content\":\"row " + line
-                + "\",\"origin\":{\"kind\":\"file\",\"location\":\"/source/Root.java\",\"line\":" + line + "}}")
+                + "\",\"origin\":{\"kind\":\"file\",\"location\":\"/source/Root.java\","
+                + "\"classLocation\":\"/source/Root.java\",\"line\":" + line + "}}")
                 .collect(Collectors.joining(","));
         var result = run(directory, global, new ResultJist(rows, "", "", 0),
                 List.of("find", "declarations", "Root", "--context", "--format", "json"));
@@ -199,6 +200,7 @@ class InsightOutputTest {
         var group = groups.getFirst();
         assertEquals("example.Root", group.get("unit").asString());
         assertFalse(group.get("origin").tryGet("line").isPresent());
+        assertTrue(group.get("origin").tryGet("classLocation").isEmpty(), result.output());
         var blocks = group.get("matches").asList();
         assertEquals(1, blocks.size(), result.output());
         assertEquals(1, blocks.getFirst().get("line").asInt());
@@ -320,6 +322,22 @@ class InsightOutputTest {
             assertEquals(2, groups.size(), result.output());
             assertEquals(List.of("21", "25"), groups.stream().map(group -> group.get("origin").get("version").asString()).toList());
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void jsonRetainsDistinctBinaryOriginsForSharedSource(boolean global, @TempDir Path directory) throws Exception {
+        var rows = List.of("first", "second", "first").stream().map(root -> "{\"text\":\"same source\",\"unit\":\"Root\","
+                + "\"content\":\"class Root {}\",\"origin\":{\"kind\":\"archive\",\"location\":\"jar:file:///sources.jar!/Root.java\","
+                + "\"classLocation\":\"jar:file:///" + root + "/library.jar!/Root.class\",\"line\":4}}")
+                .collect(Collectors.joining(","));
+        var result = run(directory, global, new ResultJist(rows, "", "", 0),
+                List.of("find", "declarations", "Root", "--context", "--format", "json"));
+        assertEquals(0, result.status(), result.error());
+        var groups = Json.parse(result.output()).get("results").asList();
+        assertEquals(2, groups.size(), result.output());
+        assertEquals(List.of("jar:file:///first/library.jar!/Root.class", "jar:file:///second/library.jar!/Root.class"),
+                groups.stream().map(group -> group.get("origin").get("classLocation").asString()).toList());
     }
 
     private static final class SelectionJist implements ToolProvider, OptionChecker {

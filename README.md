@@ -106,7 +106,7 @@ ja find impl example.Store.save --context --format json
 ja find callers example.Store.save --format json
 ```
 
-JSON groups matches by compilation unit and resolution origin, keeping distinct definitions separate while removing duplicates across project contexts. Declaration matches include `symbol`, `kind`, and available source `range` coordinates; call matches include `caller`, `callee`, and available `line` coordinates. Consecutive source lines become a single `text` block with its starting `line`. Source locations and file line counts are included when available. The version 1 `ja.find` envelope ends with `exitCode` and `diagnostics`, retaining partial results if a context fails. Diagnostics remain available on standard error too. Text remains the default; format does not change the search or requested context.
+JSON groups matches by compilation unit and resolution origin, keeping distinct definitions separate while removing duplicates across project contexts. Identical source and class locations are emitted once. Declaration matches include `symbol`, `kind`, and available source `range` coordinates; call matches include `caller`, `callee`, and available `line` coordinates. Consecutive source lines become a single `text` block with its starting `line`. Source locations and file line counts are included when available. The version 1 `ja.find` envelope ends with `exitCode` and `diagnostics`, retaining partial results if a context fails. Diagnostics remain available on standard error too. Text remains the default; format does not change the search or requested context.
 
 ## Quick start
 
