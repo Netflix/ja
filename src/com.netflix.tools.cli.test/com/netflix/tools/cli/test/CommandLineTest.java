@@ -92,29 +92,64 @@ class CommandLineTest {
     }
 
     @Test
-    void completesAttachedAndSeparateOptionChoices() {
-        var source = ToolOption.builder("--source")
-                .alias("-s")
-                .argument("SCOPE")
-                .choices("none", "signature", "symbol")
-                .description("Select source scope")
-                .build();
-        var commandLine = CommandLine.builder()
-                .option(source)
-                .build();
+    void optionalChoicesPreserveOperandsAndAcceptExplicitValues() {
+        var source = ToolOption.builder("--source").alias("-s")
+                .optionalArgument("SCOPE").choices("definition", "type", "unit")
+                .description("Read source").build();
+        var commandLine = CommandLine.builder().option(source)
+                .operand("SUBJECT", "Selected declaration", Cardinality.EXACTLY_ONE).build();
+        for (var option : List.of("--source", "-s")) {
+            for (var arguments : List.of(List.of(option, "example.Store.save"), List.of("example.Store.save", option))) {
+                var parsed = commandLine.parse(new ToolInvocation(arguments));
+                assertTrue(parsed.contains(source));
+                assertEquals(List.of(), parsed.values(source));
+                assertEquals(List.of("example.Store.save"), parsed.operands());
+            }
+            for (var scope : List.of("definition", "type", "unit")) {
+                for (var arguments : List.of(List.of(option, scope, "example.Store.save"),
+                        List.of("example.Store.save", option, scope), List.of(option + "=" + scope, "example.Store.save"))) {
+                    var parsed = commandLine.parse(new ToolInvocation(arguments));
+                    assertEquals(List.of(scope), parsed.values(source));
+                    assertEquals(List.of("example.Store.save"), parsed.operands());
+                }
+            }
+        }
+    }
 
-        assertEquals(List.of("--source=signature"),
-                commandLine.complete(List.of("--source=si")).stream()
-                        .map(Completion::value)
-                        .toList());
-        assertEquals(List.of("signature"),
-                commandLine.complete(List.of("--source", "si")).stream()
-                        .map(Completion::value)
-                        .toList());
-        assertEquals(List.of("symbol"),
-                commandLine.complete(List.of("-s", "sy")).stream()
-                        .map(Completion::value)
-                        .toList());
+    @Test
+    void completesAttachedAndSeparateOptionChoices() {
+        for (boolean optional : List.of(false, true)) {
+            var builder = ToolOption.builder("--source").alias("-s")
+                    .choices("none", "signature", "symbol").description("Select source scope");
+            var source = (optional ? builder.optionalArgument("SCOPE") : builder.argument("SCOPE")).build();
+            var commandLine = CommandLine.builder().option(source).build();
+
+            assertEquals(List.of("--source=signature"),
+                    commandLine.complete(List.of("--source=si")).stream().map(Completion::value).toList());
+            assertEquals(List.of("signature"),
+                    commandLine.complete(List.of("--source", "si")).stream().map(Completion::value).toList());
+            assertEquals(List.of("symbol"),
+                    commandLine.complete(List.of("-s", "sy")).stream().map(Completion::value).toList());
+        }
+    }
+
+    @Test
+    void optionalChoicesWorkWithSubcommandsAndWorkingDirectories(@TempDir Path directory) {
+        var source = ToolOption.builder("--source").optionalArgument("SCOPE")
+                .choices("definition", "type", "unit").description("Read source").build();
+        var commandLine = CommandLine.builder().option(source).workingDirectory()
+                .command("inspect", "Inspect source", CommandLine.builder()
+                        .option(ToolOption.flag("--help", "Print help")).build()).build();
+        for (var arguments : List.of(List.of("--source", "inspect", "--h"),
+                List.of("--source", "type", "inspect", "--h"))) {
+            assertEquals(List.of("--help"), commandLine.complete(arguments).stream().map(Completion::value).toList());
+        }
+        assertEquals(List.of("inspect"), commandLine.complete(List.of("--source", "ins")).stream()
+                .map(Completion::value).toList());
+        assertEquals(List.of("type"), commandLine.complete(List.of("--source", "ty")).stream()
+                .map(Completion::value).toList());
+        assertEquals(new ToolInvocation(directory.resolve("src"), List.of("--source", "type", "inspect")),
+                commandLine.prepare(new ToolInvocation(directory, List.of("--source", "type", "-C", "src", "inspect"))));
     }
 
     @Test

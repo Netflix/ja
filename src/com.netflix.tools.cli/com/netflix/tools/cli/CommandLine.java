@@ -204,10 +204,7 @@ public final class CommandLine implements OptionChecker {
             }
             remaining.add(argument);
             i++;
-            if (option.argument().isPresent()
-                    && !option.optionalArgument()
-                    && equals < 0
-                    && i < arguments.size()) {
+            if (equals < 0 && i < arguments.size() && option.consumesSeparatedValue(arguments.get(i))) {
                 remaining.add(Objects.requireNonNull(arguments.get(i++)));
             }
         }
@@ -279,6 +276,8 @@ public final class CommandLine implements OptionChecker {
             if (option.optionalArgument()) {
                 if (equals >= 0) {
                     addOptionValue(option, name, argument.substring(equals + 1), occurrences);
+                } else if (i + 1 < arguments.size() && option.consumesSeparatedValue(arguments.get(i + 1))) {
+                    addOptionValue(option, name, arguments.get(++i), occurrences);
                 }
                 continue;
             }
@@ -519,11 +518,14 @@ public final class CommandLine implements OptionChecker {
             int equals = argument.indexOf('=');
             String name = equals < 0 ? argument : argument.substring(0, equals);
             var option = optionsByName.get(name);
-            if (option != null
-                    && option.argumentCount() > 0
-                    && equals < 0
-                    && ++i == current) {
-                return option;
+            if (option != null && option.argument().isPresent() && equals < 0) {
+                if (i + 1 == current && (!option.optionalArgument()
+                        || option.choices().stream().anyMatch(choice -> choice.startsWith(arguments.getLast())))) {
+                    return option;
+                }
+                if (i + 1 < current && option.consumesSeparatedValue(arguments.get(i + 1))) {
+                    i++;
+                }
             }
         }
         return null;
@@ -545,7 +547,8 @@ public final class CommandLine implements OptionChecker {
                 int equals = argument.indexOf('=');
                 String name = equals < 0 ? argument : argument.substring(0, equals);
                 var option = optionsByName.get(name);
-                if (option != null && option.argumentCount() > 0 && equals < 0) {
+                if (option != null && equals < 0 && i + 1 < arguments.size()
+                        && option.consumesSeparatedValue(arguments.get(i + 1))) {
                     i++;
                 }
                 continue;
@@ -575,10 +578,8 @@ public final class CommandLine implements OptionChecker {
             int equals = argument.indexOf('=');
             String name = equals < 0 ? argument : argument.substring(0, equals);
             var option = optionsByName.get(name);
-            if (option != null
-                    && option.argumentCount() > 0
-                    && equals < 0
-                    && ++i == current) {
+            if (option != null && equals < 0 && i + 1 < arguments.size()
+                    && option.consumesSeparatedValue(arguments.get(i + 1)) && ++i == current) {
                 return true;
             }
         }
@@ -859,6 +860,10 @@ public final class CommandLine implements OptionChecker {
             return optionalArgument;
         }
 
+        private boolean consumesSeparatedValue(String value) {
+            return argument != null && (!optionalArgument || choices.contains(value));
+        }
+
         public List<String> choices() {
             return choices;
         }
@@ -939,6 +944,10 @@ public final class CommandLine implements OptionChecker {
                 return argument(name, false);
             }
 
+            /**
+             * Declares an optional value accepted after '='. A separate token is
+             * consumed only when it matches a declared choice, preserving operands.
+             */
             public OptionBuilder optionalArgument(String name) {
                 return argument(name, true);
             }
