@@ -17,11 +17,12 @@ package com.netflix.tools.ja;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /** A question about code related to a subject in the selected context. */
 public record FindRequest(Question question, String target, Search search, List<String> kinds,
-        List<String> expressions, boolean ignoreCase) {
+        List<String> expressions, boolean ignoreCase, Optional<String> sourceScope) {
     private static final List<String> DECLARATION_KINDS = List.of(
             "module", "package", "type", "class", "interface", "enum", "record", "annotation", "method", "field");
 
@@ -61,6 +62,16 @@ public record FindRequest(Question question, String target, Search search, List<
             return options;
         }
 
+        List<String> sourceScopes() {
+            return this == USAGES ? List.of("body", "definition", "type", "unit") : SourceOption.SCOPES;
+        }
+
+        boolean completesTarget(List<String> arguments) {
+            return SourceOption.completesTarget(arguments.stream()
+                    .filter(argument -> !argument.equals("--external") && !argument.equals("--all"))
+                    .toList());
+        }
+
         static Question parse(String value) {
             return Arrays.stream(values()).filter(question -> question.command.equals(value)).findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("Unknown find question: " + value));
@@ -71,6 +82,11 @@ public record FindRequest(Question question, String target, Search search, List<
         this(question, target, Search.SOURCE, List.of(), List.of(), false);
     }
 
+    public FindRequest(Question question, String target, Search search, List<String> kinds,
+            List<String> expressions, boolean ignoreCase) {
+        this(question, target, search, kinds, expressions, ignoreCase, Optional.empty());
+    }
+
     public FindRequest {
         if (target == null && (question != Question.DECLARATIONS || expressions.isEmpty())
                 || target != null && (target.isBlank() || target.startsWith("-"))) {
@@ -78,6 +94,12 @@ public record FindRequest(Question question, String target, Search search, List<
         }
         kinds = List.copyOf(kinds);
         expressions = List.copyOf(expressions);
+        sourceScope.ifPresent(scope -> {
+            if (!question.sourceScopes().contains(scope)) {
+                throw new IllegalArgumentException("find " + question.command + " --source expects one of: "
+                        + String.join(", ", question.sourceScopes()));
+            }
+        });
         if (question != Question.DECLARATIONS && (!expressions.isEmpty() || ignoreCase)) {
             throw new IllegalArgumentException("--regexp and --ignore-case are supported only by find declarations");
         }
@@ -96,9 +118,14 @@ public record FindRequest(Question question, String target, Search search, List<
         var expressions = new ArrayList<String>();
         boolean ignoreCase = false;
         String target = null;
+        String sourceScope = null;
         for (int index = 1; index < arguments.size(); index++) {
             String argument = arguments.get(index);
-            if (argument.equals("--external") || argument.equals("--all")) {
+            var source = SourceOption.parse(arguments, index, sourceScope);
+            if (source != null) {
+                sourceScope = source.scope();
+                index = source.lastIndex();
+            } else if (argument.equals("--external") || argument.equals("--all")) {
                 var selected = argument.equals("--external") ? Search.EXTERNAL : Search.ALL;
                 if (search != Search.SOURCE) {
                     throw new IllegalArgumentException("--external and --all may not be combined");
@@ -130,7 +157,7 @@ public record FindRequest(Question question, String target, Search search, List<
         if (target == null && expressions.isEmpty()) {
             throw usage();
         }
-        return new FindRequest(question, target, search, kinds, expressions, ignoreCase);
+        return new FindRequest(question, target, search, kinds, expressions, ignoreCase, Optional.ofNullable(sourceScope));
     }
 
     private static String parseKind(String kind) {
@@ -143,12 +170,14 @@ public record FindRequest(Question question, String target, Search search, List<
 
     private static IllegalArgumentException usage() {
         return new IllegalArgumentException(
-                "Usage: ja find <declarations|usages|callers|callees|impl|supertypes> [--external|--all] [--kind <kind>] [-i] [-e <expression>] [<subject>]");
+                "Usage: ja find <declarations|usages|callers|callees|impl|supertypes> [--external|--all] [--source[=<scope>]] [--kind <kind>] [-i] [-e <expression>] [<subject>]");
     }
 
     List<String> arguments() {
         if (question == Question.DECLARATIONS) {
-            var arguments = new ArrayList<>(List.of("-l", "--source", "none", "--visibility", "all"));
+            var arguments = new ArrayList<String>();
+            if (!expandsSource()) arguments.add("-l");
+            arguments.addAll(List.of("--source", sourceScope.orElse("none"), "--visibility", "all"));
             kinds.forEach(kind -> arguments.addAll(List.of("--kind", kind)));
             if (ignoreCase) arguments.add("-i");
             if (expressions.isEmpty()) {
@@ -161,7 +190,7 @@ public record FindRequest(Question question, String target, Search search, List<
         }
         return question == Question.IMPL
                 ? List.of("-l", "--kind", "type", "--source", "none", "--visibility", "all", target)
-                : List.of(question.options.getFirst(), target);
+                : withSource(List.of(question.options.getFirst(), target));
     }
 
     /** Leaves method validation, including inherited methods absent from declaration listings, to jist. */
@@ -171,10 +200,21 @@ public record FindRequest(Question question, String target, Search search, List<
                 .distinct()
                 .toList();
         if (types.isEmpty()) {
-            return List.of("--overrides", target);
+            return withSource(List.of("--overrides", target));
         }
         var arguments = new ArrayList<String>();
         types.forEach(name -> arguments.addAll(List.of("--subtypes", name)));
-        return List.copyOf(arguments);
+        return withSource(arguments);
+    }
+
+    boolean expandsSource() {
+        return sourceScope.filter(scope -> !scope.equals("none")).isPresent();
+    }
+
+    private List<String> withSource(List<String> arguments) {
+        if (sourceScope.isEmpty()) return List.copyOf(arguments);
+        var selected = new ArrayList<>(arguments);
+        selected.addAll(List.of("--source", sourceScope.orElseThrow()));
+        return List.copyOf(selected);
     }
 }

@@ -87,6 +87,16 @@ This works for project code and attached dependency sources. Bare `--source` (`-
 
 `--source` is available on `describe module`, `type`, `member`, and `file`, with the same scopes as `jist`: `none`, `body`, `signature`, `doc`, `definition`, `symbol`, `type`, and `unit`. Without the option, defaults remain `definition` for modules, `doc` for members, and `signature` for types and files.
 
+Add `--source` directly to a `find` query to read its matches without a separate description:
+
+```sh
+ja find impl example.Store.save --source
+ja find declarations -e '^save$' --kind method --source
+ja find callers example.Store.save --source
+```
+
+Declaration and hierarchy searches expand each matching declaration; reference and call searches expand the declaration containing each reference or call. Use `--source=type` or `--source=unit` for more context. Without `--source`, search output is unchanged. Each command's help lists its supported scopes.
+
 Use `ja find declarations <name>` to discover declarations by a literal simple-name fragment. Add `-i` for case-insensitive matching, or use `ja find declarations -e '<expression>' [<owner-or-namespace>]` for a Java regular expression. Expressions match anywhere unless anchored, and repeatable `-e` options form a union. Use `ja describe types <type-or-file>` for referenced type identities and `ja describe origin <symbol>` to locate resolved source or artifacts. Results include compact stacktrace-style origins by default: resolved module names and versions, or containing archives for class-path code. `describe origin` expands these to full resolution locations. Run `ja skill ja` for the complete navigation guide.
 
 ## Quick start

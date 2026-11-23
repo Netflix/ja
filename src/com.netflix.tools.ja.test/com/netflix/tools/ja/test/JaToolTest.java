@@ -121,6 +121,26 @@ class JaToolTest {
     }
 
     @Test
+    void findCommandsExposeOptionalSourceExpansion() {
+        var described = assertInstanceOf(JaTool.class, ja);
+        for (var question : List.of("declarations", "usages", "callers", "callees", "impl", "supertypes")) {
+            var command = commandLine(commandLine(described, "find"), question);
+            var source = option(command, "--source");
+            for (var arguments : List.of(List.of("example.Store.save", "--source"),
+                    List.of("--source", "example.Store.save"), List.of("example.Store.save", "-s"))) {
+                var parsed = command.parse(new ToolInvocation(arguments));
+                assertTrue(parsed.contains(source));
+                assertEquals(List.of(), parsed.values(source));
+                assertEquals(List.of("example.Store.save"), parsed.operands());
+            }
+            assertEquals(List.of("type"), command.parse("example.Store.save", "--source", "type").values(source));
+            var help = run("find", question, "--help");
+            assertEquals(0, help.exitCode(), help.error());
+            assertTrue(help.output().contains("-s, --source[=<SCOPE>]"), help.output());
+        }
+    }
+
+    @Test
     void describesItsOwnedCommandLine() {
         var described = assertInstanceOf(JaTool.class, ja);
 

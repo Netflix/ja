@@ -22,8 +22,6 @@ import java.util.Optional;
 
 /** A subject whose declarations, API, or resolved types should be described in the selected context. */
 public record DescribeRequest(Subject subject, String target, Optional<String> sourceScope) {
-    static final List<String> SOURCE_SCOPES = List.of("none", "body", "signature", "doc", "definition", "symbol", "type", "unit");
-
     public enum Subject {
         MODULE("module", "Describe a Java module", List.of("--kind", "module")),
         TYPE("type", "Describe a Java type and its API", List.of("--kind", "type", "--kind", "method", "--kind", "field")),
@@ -68,22 +66,7 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
         }
 
         boolean completesTarget(List<String> arguments) {
-            if (arguments.isEmpty()) {
-                return true;
-            }
-            if (!supportsSource()) {
-                return false;
-            }
-            if (arguments.size() == 2) {
-                return isSourceOption(arguments.getFirst()) && SOURCE_SCOPES.contains(arguments.getLast());
-            }
-            if (arguments.size() != 1) {
-                return false;
-            }
-            String argument = arguments.getFirst();
-            int equals = argument.indexOf('=');
-            return isSourceOption(argument) || equals > 0 && isSourceOption(argument.substring(0, equals))
-                    && SOURCE_SCOPES.contains(argument.substring(equals + 1));
+            return arguments.isEmpty() || supportsSource() && SourceOption.completesTarget(arguments);
         }
 
         static Subject parse(String value) {
@@ -104,9 +87,7 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
             if (!subject.supportsSource()) {
                 throw new IllegalArgumentException("describe " + subject.command + " does not support --source");
             }
-            if (!SOURCE_SCOPES.contains(sourceScope.orElseThrow())) {
-                throw new IllegalArgumentException("--source expects one of: " + String.join(", ", SOURCE_SCOPES));
-            }
+            SourceOption.validate(sourceScope.orElseThrow());
         }
     }
 
@@ -119,18 +100,10 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
         String sourceScope = null;
         for (int index = 1; index < arguments.size(); index++) {
             String argument = arguments.get(index);
-            int equals = argument.indexOf('=');
-            if (isSourceOption(equals < 0 ? argument : argument.substring(0, equals))) {
-                if (sourceScope != null) {
-                    throw new IllegalArgumentException("--source accepts only one scope");
-                }
-                if (equals >= 0) {
-                    sourceScope = argument.substring(equals + 1);
-                } else if (index + 1 < arguments.size() && SOURCE_SCOPES.contains(arguments.get(index + 1))) {
-                    sourceScope = arguments.get(++index);
-                } else {
-                    sourceScope = "definition";
-                }
+            var source = SourceOption.parse(arguments, index, sourceScope);
+            if (source != null) {
+                sourceScope = source.scope();
+                index = source.lastIndex();
             } else if (argument.startsWith("-") || target != null) {
                 throw usage();
             } else {
@@ -141,10 +114,6 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
             throw usage();
         }
         return new DescribeRequest(subject, target, Optional.ofNullable(sourceScope));
-    }
-
-    private static boolean isSourceOption(String argument) {
-        return argument.equals("--source") || argument.equals("-s");
     }
 
     private static IllegalArgumentException usage() {
