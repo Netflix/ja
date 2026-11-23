@@ -26,7 +26,7 @@ record SourceOption(String scope, int lastIndex) {
             return null;
         }
         if (previousScope != null) {
-            throw new IllegalArgumentException("--source accepts only one scope");
+            throw new IllegalArgumentException("--context accepts only one scope");
         }
         String scope;
         if (equals >= 0) {
@@ -42,7 +42,7 @@ record SourceOption(String scope, int lastIndex) {
 
     static void validate(String scope) {
         if (!SCOPES.contains(scope)) {
-            throw new IllegalArgumentException("--source expects one of: " + String.join(", ", SCOPES));
+            throw new IllegalArgumentException("--context expects one of: " + String.join(", ", SCOPES));
         }
     }
 
@@ -63,6 +63,7 @@ record SourceOption(String scope, int lastIndex) {
     }
 
     private static boolean matches(String argument) {
-        return argument.equals("--source") || argument.equals("-s");
+        return argument.equals("--context") || argument.equals("-c")
+                || argument.equals("--source") || argument.equals("-s");
     }
 }

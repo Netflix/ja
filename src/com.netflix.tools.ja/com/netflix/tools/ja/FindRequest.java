@@ -96,7 +96,7 @@ public record FindRequest(Question question, String target, Search search, List<
         expressions = List.copyOf(expressions);
         sourceScope.ifPresent(scope -> {
             if (!question.sourceScopes().contains(scope)) {
-                throw new IllegalArgumentException("find " + question.command + " --source expects one of: "
+                throw new IllegalArgumentException("find " + question.command + " --context expects one of: "
                         + String.join(", ", question.sourceScopes()));
             }
         });
@@ -170,7 +170,7 @@ public record FindRequest(Question question, String target, Search search, List<
 
     private static IllegalArgumentException usage() {
         return new IllegalArgumentException(
-                "Usage: ja find <declarations|usages|callers|callees|impl|supertypes> [--external|--all] [--source[=<scope>]] [--kind <kind>] [-i] [-e <expression>] [<subject>]");
+                "Usage: ja find <declarations|usages|callers|callees|impl|supertypes> [--external|--all] [--context[=<scope>]] [--kind <kind>] [-i] [-e <expression>] [<subject>]");
     }
 
     List<String> arguments() {

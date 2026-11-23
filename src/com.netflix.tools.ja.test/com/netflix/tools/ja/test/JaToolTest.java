@@ -72,7 +72,7 @@ class JaToolTest {
     void describesTheNarrowSourceRequestAndItsOptionalExpansion() {
         var described = assertInstanceOf(JaTool.class, ja);
         var member = commandLine(commandLine(described, "describe"), "member");
-        var source = option(member, "--source");
+        var source = option(member, "--context");
         for (var arguments : List.of(List.of("example.Store.save", "--source"),
                 List.of("--source", "example.Store.save"))) {
             var parsed = member.parse(new ToolInvocation(arguments));
@@ -83,9 +83,10 @@ class JaToolTest {
         assertEquals(List.of("type"), member.parse("example.Store.save", "--source", "type").values(source));
         Result help = run("describe", "member", "--help");
         assertEquals(0, help.exitCode(), help.error());
-        assertTrue(help.output().contains("-s, --source[=<SCOPE>]"), help.output());
+        assertTrue(help.output().contains("-c, --context[=<SCOPE>]"), help.output());
+        assertFalse(help.output().contains("--source"), help.output());
         assertTrue(help.output().contains("selected declaration"), help.output());
-        assertTrue(help.output().contains("without --source: doc"), help.output());
+        assertTrue(help.output().contains("without --context: doc"), help.output());
     }
 
     @Test
@@ -105,8 +106,8 @@ class JaToolTest {
                     }
                 }
                 """);
-        for (var options : List.of(List.<String>of(), List.of("--source"), List.of("-s"),
-                List.of("--source", "definition"), List.of("--source=type"), List.of("--source", "unit"))) {
+        for (var options : List.of(List.<String>of(), List.of("--context"), List.of("-c"), List.of("--source"), List.of("-s"),
+                List.of("--context", "definition"), List.of("--context=type"), List.of("--context", "unit"))) {
             var arguments = new ArrayList<>(List.of("-C", directory.toString(), "describe", "member", "example.Store.save"));
             arguments.addAll(options);
             Result result = run(arguments.toArray(String[]::new));
@@ -114,7 +115,7 @@ class JaToolTest {
             assertTrue(result.output().contains("Save a value."), result.output());
             assertTrue(result.output().contains("int save()"), result.output());
             assertEquals(!options.isEmpty(), result.output().contains("return 42;"), result.output());
-            boolean expanded = options.contains("--source=type") || options.contains("unit");
+            boolean expanded = options.contains("--context=type") || options.contains("unit");
             assertEquals(expanded, result.output().contains("return -7;"), result.output());
             assertEquals(options.contains("unit"), result.output().contains("package example;"), result.output());
         }
@@ -125,7 +126,7 @@ class JaToolTest {
         var described = assertInstanceOf(JaTool.class, ja);
         for (var question : List.of("declarations", "usages", "callers", "callees", "impl", "supertypes")) {
             var command = commandLine(commandLine(described, "find"), question);
-            var source = option(command, "--source");
+            var source = option(command, "--context");
             for (var arguments : List.of(List.of("example.Store.save", "--source"),
                     List.of("--source", "example.Store.save"), List.of("example.Store.save", "-s"))) {
                 var parsed = command.parse(new ToolInvocation(arguments));
@@ -136,7 +137,8 @@ class JaToolTest {
             assertEquals(List.of("type"), command.parse("example.Store.save", "--source", "type").values(source));
             var help = run("find", question, "--help");
             assertEquals(0, help.exitCode(), help.error());
-            assertTrue(help.output().contains("-s, --source[=<SCOPE>]"), help.output());
+            assertTrue(help.output().contains("-c, --context[=<SCOPE>]"), help.output());
+            assertFalse(help.output().contains("--source"), help.output());
         }
     }
 
@@ -596,7 +598,7 @@ class JaToolTest {
         for (var subject : List.of("module", "type", "member", "file")) {
             var result = run("describe", subject, "--help");
             assertEquals(0, result.exitCode(), result.error());
-            assertTrue(result.output().contains("--source"), result.output());
+            assertTrue(result.output().contains("--context"), result.output());
             for (var scope : List.of("none", "body", "signature", "doc", "definition", "symbol", "type", "unit")) {
                 assertTrue(result.output().contains(scope), result.output());
             }

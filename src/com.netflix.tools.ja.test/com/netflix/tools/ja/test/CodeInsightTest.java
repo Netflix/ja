@@ -94,9 +94,9 @@ class CodeInsightTest {
         for (var question : List.of("declarations", "usages", "callers", "callees", "impl", "supertypes")) {
             var scopes = question.equals("usages") ? List.of("body", "definition", "type", "unit")
                     : List.of("none", "body", "signature", "doc", "definition", "symbol", "type", "unit");
-            var options = new ArrayList<>(List.of(List.of("--source"), List.of("-s")));
+            var options = new ArrayList<>(List.of(List.of("--context"), List.of("-c"), List.of("--source"), List.of("-s")));
             for (var scope : scopes) {
-                for (var option : List.of("--source", "-s")) {
+                for (var option : List.of("--context", "-c", "--source", "-s")) {
                     options.add(List.of(option, scope));
                     options.add(List.of(option + "=" + scope));
                 }
@@ -123,9 +123,9 @@ class CodeInsightTest {
     void completesFindSourceScopesAndSubjects(@TempDir Path directory) throws Exception {
         Files.writeString(directory.resolve("module-info.java"), "module example.app {}");
         for (var question : List.of("declarations", "usages", "callers", "callees", "impl", "supertypes")) {
-            assertEquals(List.of("type"), complete(List.of("find", question, "--source"), "ty"));
-            var scope = new CompletionRequest(new ToolInvocation(directory, List.of("find", question)), "--source=def");
-            assertEquals(List.of("--source=definition"), Ja.complete(scope, ToolRuntime.of()).stream()
+            assertEquals(List.of("type"), complete(List.of("find", question, "--context"), "ty"));
+            var scope = new CompletionRequest(new ToolInvocation(directory, List.of("find", question)), "--context=def");
+            assertEquals(List.of("--context=definition"), Ja.complete(scope, ToolRuntime.of()).stream()
                     .map(Completion::value).toList(), question);
             if (question.equals("declarations")) continue;
             for (var options : List.of(List.of("--source"), List.of("-s"), List.of("--source=type"),
@@ -138,6 +138,17 @@ class CodeInsightTest {
                         .map(Completion::value).toList(), arguments.toString());
                 assertEquals("java.lang.Str", jist.arguments.getLast());
             }
+        }
+    }
+
+    @Test
+    void advertisesContextWithoutAdvertisingCompatibilityAliases() {
+        for (var command : List.of(List.of("describe", "member"), List.of("find", "callers"))) {
+            var request = new CompletionRequest(new ToolInvocation(command), "-");
+            var names = Ja.complete(request, ToolRuntime.of()).stream().map(Completion::value).toList();
+            assertTrue(names.containsAll(List.of("--context", "-c")), names.toString());
+            assertFalse(names.contains("--source"), names.toString());
+            assertFalse(names.contains("-s"), names.toString());
         }
     }
 

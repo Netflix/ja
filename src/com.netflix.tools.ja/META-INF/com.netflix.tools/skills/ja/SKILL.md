@@ -36,14 +36,14 @@ Select a declaration, then expand its source without changing the selection:
 
 ```sh
 ja describe member example.Store.save                 # Javadoc and signature
-ja describe member example.Store.save --source        # Complete declaration and implementation
-ja describe member example.Store.save --source=type   # Enclosing type
-ja describe member example.Store.save --source=unit   # Entire compilation unit
+ja describe member example.Store.save --context        # Complete declaration and implementation
+ja describe member example.Store.save --context=type   # Enclosing type
+ja describe member example.Store.save --context=unit   # Entire compilation unit
 ```
 
-This works for project code and attached dependency or JDK sources, including sources inside archives. `--source` (`-s`) also works with `describe type`, `file`, and `module`. Add it directly to `find` to read matching declarations or the declarations containing references and calls, for example `ja find impl example.Store.save --source`. Use `type` or `unit` to expand further; each command's help lists its supported scopes. Request the smallest declaration that answers the question before expanding.
+This works for project code and attached dependency or JDK sources, including sources inside archives. `--context` (`-c`) also works with `describe type`, `file`, and `module`. Add it directly to `find` to read matching declarations or the declarations containing references and calls, for example `ja find impl example.Store.save --context`. Use `type` or `unit` to expand further; each command's help lists its supported scopes. Request the smallest declaration that answers the question before expanding.
 
-Locations include declaration line ranges and the file's total line count. For directory sources, read the reported file and range directly when useful. For attached sources, use `describe --source` on the selected type or member. Text search and file reads complement semantic queries for comments, strings, non-Java files, and arbitrary line ranges. Reuse query results rather than repeating the same search.
+Locations include declaration line ranges and the file's total line count. For directory sources, read the reported file and range directly when useful. For attached sources, use `describe --context` on the selected type or member. Text search and file reads complement semantic queries for comments, strings, non-Java files, and arbitrary line ranges. Reuse query results rather than repeating the same search.
 
 ## Other workflows
 

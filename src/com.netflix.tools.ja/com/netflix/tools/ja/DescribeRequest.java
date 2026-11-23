@@ -61,7 +61,7 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
                 case MODULE -> "definition";
                 case MEMBER -> "doc";
                 case TYPE, FILE -> "signature";
-                case TYPES, ORIGIN -> throw new IllegalStateException(command + " does not support --source");
+                case TYPES, ORIGIN -> throw new IllegalStateException(command + " does not support --context");
             };
         }
 
@@ -85,7 +85,7 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
         }
         if (sourceScope.isPresent()) {
             if (!subject.supportsSource()) {
-                throw new IllegalArgumentException("describe " + subject.command + " does not support --source");
+                throw new IllegalArgumentException("describe " + subject.command + " does not support --context");
             }
             SourceOption.validate(sourceScope.orElseThrow());
         }
@@ -117,7 +117,7 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
     }
 
     private static IllegalArgumentException usage() {
-        return new IllegalArgumentException("Usage: ja describe <module|type|member|file|types|origin> [--source[=<scope>]] <subject>");
+        return new IllegalArgumentException("Usage: ja describe <module|type|member|file|types|origin> [--context[=<scope>]] <subject>");
     }
 
     List<String> arguments(Path workingDirectory) {

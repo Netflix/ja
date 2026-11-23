@@ -216,7 +216,8 @@ class InsightSemanticTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void implementationSourceExpandsOnlyWhenRequested(boolean focused) throws Exception {
-        for (var options : List.of(List.of("--source"), List.of("-s"), List.of("--source=type"), List.of("--source", "unit"))) {
+        for (var options : List.of(List.of("--context"), List.of("-c"), List.of("--source"), List.of("-s"),
+                List.of("--context=type"), List.of("--context", "unit"))) {
             var command = new ArrayList<>(List.of("find", "impl"));
             command.addAll(options);
             var result = run(focused, command, "sample.SourceContract.work");
@@ -224,7 +225,7 @@ class InsightSemanticTest {
             assertEquals("", result.error());
             assertTrue(result.output().contains("Apply the implementation."), result.output());
             assertTrue(result.output().contains("return third;"), result.output());
-            boolean expanded = options.contains("--source=type") || options.contains("unit");
+            boolean expanded = options.contains("--context=type") || options.contains("unit");
             assertEquals(expanded, result.output().contains("return \"unrelated\";"), result.output());
             assertEquals(options.contains("unit"), result.output().contains("package sample;"), result.output());
         }

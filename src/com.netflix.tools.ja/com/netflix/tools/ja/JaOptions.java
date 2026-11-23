@@ -44,7 +44,7 @@ final class JaOptions {
 
     static ToolOption describeSource(DescribeRequest.Subject subject) {
         return sourceOption(SourceOption.SCOPES,
-                "Read the selected declaration (definition); type or unit expands context; default without --source: "
+                "Read the selected declaration (definition); type or unit expands context; default without --context: "
                         + subject.defaultSourceScope() + ". Other scopes: none, body, signature, doc, symbol");
     }
 
@@ -59,8 +59,10 @@ final class JaOptions {
     }
 
     private static ToolOption sourceOption(List<String> scopes, String description) {
-        return ToolOption.builder("--source")
-                .alias("-s")
+        return ToolOption.builder("--context")
+                .alias("-c")
+                .hiddenAlias("--source")
+                .hiddenAlias("-s")
                 .optionalArgument("SCOPE")
                 .choices(scopes.toArray(String[]::new))
                 .description(description)
