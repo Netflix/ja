@@ -22,9 +22,22 @@ import java.util.regex.Pattern;
 
 /** A question about code related to a subject in the selected context. */
 public record FindRequest(Question question, String target, Search search, List<String> kinds,
-        List<String> expressions, boolean ignoreCase, Optional<String> sourceScope) {
+        List<String> expressions, boolean ignoreCase, Optional<String> sourceScope, Format format) {
     private static final List<String> DECLARATION_KINDS = List.of(
             "module", "package", "type", "class", "interface", "enum", "record", "annotation", "method", "field");
+
+    public enum Format {
+        TEXT,
+        JSON;
+
+        static Format parse(String value) {
+            return switch (value) {
+                case "text" -> TEXT;
+                case "json" -> JSON;
+                default -> throw new IllegalArgumentException("--format expects text or json");
+            };
+        }
+    }
 
     public enum Search {
         SOURCE,
@@ -67,9 +80,15 @@ public record FindRequest(Question question, String target, Search search, List<
         }
 
         boolean completesTarget(List<String> arguments) {
-            return SourceOption.completesTarget(arguments.stream()
-                    .filter(argument -> !argument.equals("--external") && !argument.equals("--all"))
-                    .toList());
+            var remaining = new ArrayList<String>();
+            for (int index = 0; index < arguments.size(); index++) {
+                String argument = arguments.get(index);
+                if (argument.equals("--format")) index++;
+                else if (!argument.startsWith("--format=") && !argument.equals("--external") && !argument.equals("--all")) {
+                    remaining.add(argument);
+                }
+            }
+            return SourceOption.completesTarget(remaining);
         }
 
         static Question parse(String value) {
@@ -85,6 +104,11 @@ public record FindRequest(Question question, String target, Search search, List<
     public FindRequest(Question question, String target, Search search, List<String> kinds,
             List<String> expressions, boolean ignoreCase) {
         this(question, target, search, kinds, expressions, ignoreCase, Optional.empty());
+    }
+
+    public FindRequest(Question question, String target, Search search, List<String> kinds,
+            List<String> expressions, boolean ignoreCase, Optional<String> sourceScope) {
+        this(question, target, search, kinds, expressions, ignoreCase, sourceScope, Format.TEXT);
     }
 
     public FindRequest {
@@ -119,12 +143,18 @@ public record FindRequest(Question question, String target, Search search, List<
         boolean ignoreCase = false;
         String target = null;
         String sourceScope = null;
+        var format = Format.TEXT;
         for (int index = 1; index < arguments.size(); index++) {
             String argument = arguments.get(index);
             var source = SourceOption.parse(arguments, index, sourceScope);
             if (source != null) {
                 sourceScope = source.scope();
                 index = source.lastIndex();
+            } else if (argument.equals("--format")) {
+                if (++index >= arguments.size()) throw usage();
+                format = Format.parse(arguments.get(index));
+            } else if (argument.startsWith("--format=")) {
+                format = Format.parse(argument.substring("--format=".length()));
             } else if (argument.equals("--external") || argument.equals("--all")) {
                 var selected = argument.equals("--external") ? Search.EXTERNAL : Search.ALL;
                 if (search != Search.SOURCE) {
@@ -157,7 +187,7 @@ public record FindRequest(Question question, String target, Search search, List<
         if (target == null && expressions.isEmpty()) {
             throw usage();
         }
-        return new FindRequest(question, target, search, kinds, expressions, ignoreCase, Optional.ofNullable(sourceScope));
+        return new FindRequest(question, target, search, kinds, expressions, ignoreCase, Optional.ofNullable(sourceScope), format);
     }
 
     private static String parseKind(String kind) {
@@ -170,7 +200,7 @@ public record FindRequest(Question question, String target, Search search, List<
 
     private static IllegalArgumentException usage() {
         return new IllegalArgumentException(
-                "Usage: ja find <declarations|usages|callers|callees|impl|supertypes> [--external|--all] [--context[=<scope>]] [--kind <kind>] [-i] [-e <expression>] [<subject>]");
+                "Usage: ja find <declarations|usages|callers|callees|impl|supertypes> [--external|--all] [--context[=<scope>]] [--format <text|json>] [--kind <kind>] [-i] [-e <expression>] [<subject>]");
     }
 
     List<String> arguments() {

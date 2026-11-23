@@ -48,6 +48,11 @@ final class JaOptions {
                         + subject.defaultSourceScope() + ". Other scopes: none, body, signature, doc, symbol");
     }
 
+    static ToolOption findFormat() {
+        return ToolOption.builder("--format").argument("FORMAT").choices("text", "json")
+                .description("Output format: text (default) or compact JSON").build();
+    }
+
     static ToolOption findSource(FindRequest.Question question) {
         String selection = switch (question) {
             case USAGES -> "the declaration containing each reference";

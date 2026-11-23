@@ -437,6 +437,7 @@ public final class Ja {
                                     ? JaOptions.declarationFindOptions()
                                     : JaOptions.findOptions())
                             .option(JaOptions.findSource(question))
+                            .option(JaOptions.findFormat())
                             .option(JaOptions.help());
                     commandLine.command(question.command(), question.description(),
                             questionLine.operand(

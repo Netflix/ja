@@ -16,6 +16,7 @@ open module com.netflix.tools.ja.test {
     requires com.netflix.tools.cli;
     requires com.netflix.tools.ja;
     requires com.netflix.tools.jig;
+    requires com.netflix.tools.json;
     requires com.netflix.tools.launcher;
     requires java.compiler;
     requires org.junit.jupiter; // @6.1.3
