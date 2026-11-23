@@ -74,28 +74,28 @@ $ cowsay 'Holy cow, Java modules!'
 
 ## Explore Java code
 
-`ja describe` separates the symbol you select from how much source you read. A member's default view is its signature and Javadoc. Add `--source` to read that declaration's implementation, keeping the same member selected when more context is needed:
+`ja describe` separates the symbol you select from how much source you read. A member's default view is its signature and Javadoc. Add `--context` to read that declaration's implementation, keeping the same member selected when more context is needed:
 
 ```sh
 ja describe member example.Store.save
-ja describe member example.Store.save --source
-ja describe member example.Store.save --source=type
-ja describe member example.Store.save --source=unit
+ja describe member example.Store.save --context
+ja describe member example.Store.save --context=type
+ja describe member example.Store.save --context=unit
 ```
 
-This works for project code and attached dependency sources. Bare `--source` (`-s`) selects `definition`, including the selected declaration's Javadoc and implementation. `type` expands to the outermost enclosing type; `unit` includes imports and sibling top-level types. Explicit scopes accept either `--source=scope` or `--source scope`.
+This works for project code and attached dependency sources. Bare `--context` (`-c`) selects `definition`, including the selected declaration's Javadoc and implementation. `type` expands to the outermost enclosing type; `unit` includes imports and sibling top-level types. Explicit scopes accept either `--context=scope` or `--context scope`.
 
-`--source` is available on `describe module`, `type`, `member`, and `file`, with the same scopes as `jist`: `none`, `body`, `signature`, `doc`, `definition`, `symbol`, `type`, and `unit`. Without the option, defaults remain `definition` for modules, `doc` for members, and `signature` for types and files.
+`--context` is available on `describe module`, `type`, `member`, and `file`, with the same scopes as `jist`: `none`, `body`, `signature`, `doc`, `definition`, `symbol`, `type`, and `unit`. Without the option, defaults remain `definition` for modules, `doc` for members, and `signature` for types and files.
 
-Add `--source` directly to a `find` query to read its matches without a separate description:
+Add `--context` directly to a `find` query to read its matches without a separate description:
 
 ```sh
-ja find impl example.Store.save --source
-ja find declarations -e '^save$' --kind method --source
-ja find callers example.Store.save --source
+ja find impl example.Store.save --context
+ja find declarations -e '^save$' --kind method --context
+ja find callers example.Store.save --context
 ```
 
-Declaration and hierarchy searches expand each matching declaration; reference and call searches expand the declaration containing each reference or call. Use `--source=type` or `--source=unit` for more context. Without `--source`, search output is unchanged. Each command's help lists its supported scopes.
+Declaration and hierarchy searches expand each matching declaration; reference and call searches expand the declaration containing each reference or call. Use `--context=type` or `--context=unit` for more context. Without `--context`, search output is unchanged. Each command's help lists its supported scopes.
 
 Use `ja find declarations <name>` to discover declarations by a literal simple-name fragment. Add `-i` for case-insensitive matching, or use `ja find declarations -e '<expression>' [<owner-or-namespace>]` for a Java regular expression. Expressions match anywhere unless anchored, and repeatable `-e` options form a union. Use `ja describe types <type-or-file>` for referenced type identities and `ja describe origin <symbol>` to locate resolved source or artifacts. Results include compact stacktrace-style origins by default: resolved module names and versions, or containing archives for class-path code. `describe origin` expands these to full resolution locations. Run `ja skill ja` for the complete navigation guide.
 
