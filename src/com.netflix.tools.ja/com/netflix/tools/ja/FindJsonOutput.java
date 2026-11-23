@@ -63,6 +63,18 @@ final class FindJsonOutput {
         }).orElse(null);
     }
 
+    private static JsonValue origin(JsonValue row) {
+        var origin = without(row, "origin", "line");
+        if (origin == null) return null;
+        var fields = new LinkedHashMap<>(origin.asMap());
+        var location = fields.get("location");
+        var classLocation = fields.get("classLocation");
+        if (location != null && classLocation != null && location.asString().equals(classLocation.asString())) {
+            fields.remove("classLocation");
+        }
+        return JsonObject.of(fields);
+    }
+
     private static void copy(JsonValue from, Map<String, JsonValue> to, String field) {
         from.tryGet(field).ifPresent(value -> to.put(field, value));
     }
@@ -78,7 +90,7 @@ final class FindJsonOutput {
 
         Group(JsonValue row) {
             copy(row, header, "unit");
-            var origin = without(row, "origin", "line");
+            var origin = origin(row);
             if (origin != null) header.put("origin", origin);
             var source = without(row, "source", "range");
             if (source != null) header.put("source", source);
