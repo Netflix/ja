@@ -152,6 +152,12 @@ class InsightSemanticTest {
                         /** Read the explicit value. */
                         public String explicitValue() { return explicitValue; }
                     }
+                    private static class HiddenSource {
+                        /** Read the private value. */
+                        private String privateValue() {
+                            return "private value";
+                        }
+                    }
                 }
                 """);
         assertEquals(0, javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null,
@@ -271,6 +277,23 @@ class InsightSemanticTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
+    void knownPrivateDependencyMembersCanBeDescribedWithoutExpandingTheFile(boolean focused) throws Exception {
+        for (var options : List.of(List.<String>of(), List.of("--context"))) {
+            var command = new ArrayList<>(List.of("describe", "member"));
+            command.addAll(options);
+            var result = run(focused, command, "sample.dependency.DependencySource.HiddenSource.privateValue");
+            assertEquals(0, result.status(), result.error());
+            assertEquals("", result.error());
+            assertTrue(result.output().contains("Read the private value."), result.output());
+            assertTrue(result.output().contains("private String privateValue()"), result.output());
+            assertEquals(!options.isEmpty(), result.output().contains("return \"private value\";"), result.output());
+            assertFalse(result.output().contains("class DependencySource"), result.output());
+            assertFalse(result.output().contains("nestedValue"), result.output());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     void declarationSearchCanReadAttachedDependencySource(boolean focused) throws Exception {
         var result = run(focused, List.of("find", "declarations", "--external", "--kind", "method", "-e", "^nestedValue$", "--source"),
                 "sample.dependency.DependencySource");
@@ -357,13 +380,13 @@ class InsightSemanticTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void implicitRecordMemberFallbackIsQuietThroughInsightComposition(boolean focused) throws Exception {
+    void recordMembersCanUseTheirComponentSourceWithoutWarnings(boolean focused) throws Exception {
         var result = run(focused, List.of("describe", "member"),
                 "sample.dependency.DependencySource.ImplicitSource.implicitValue");
         assertEquals(0, result.status(), result.error());
         assertEquals("", result.error());
-        assertTrue(result.output().contains("implicitValue()"), result.output());
-        assertFalse(result.output().contains("(DependencySource.java:"), result.output());
+        assertTrue(result.output().contains("private record ImplicitSource(String implicitValue) {}"), result.output());
+        assertTrue(result.output().contains("(DependencySource.java:8)"), result.output());
     }
 
     @ParameterizedTest

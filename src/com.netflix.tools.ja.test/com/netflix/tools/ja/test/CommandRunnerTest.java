@@ -1078,7 +1078,7 @@ class CommandRunnerTest {
         assertEquals("String source\n", output.toString());
         assertEquals(
                 List.of("--module-source-path", "src", "--module", "com.example.app",
-                        "--kind", "method", "--kind", "field", "--source", "definition", "java.lang.String.isEmpty"),
+                        "--kind", "method", "--kind", "field", "--visibility", "all", "--source", "definition", "java.lang.String.isEmpty"),
                 jistArguments);
     }
 
