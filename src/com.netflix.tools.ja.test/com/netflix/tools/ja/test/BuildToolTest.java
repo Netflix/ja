@@ -305,7 +305,7 @@ class BuildToolTest {
                 assertEquals("--verbose", query.get(1), query.toString());
             }
             assertEquals(List.of("--class-path", "dependencies", "--source-path", "sources",
-                    "--kind", "method", "--kind", "field", "--source", "definition", "java.lang.String.isEmpty"),
+                    "--kind", "method", "--kind", "field", "--visibility", "all", "--source", "definition", "java.lang.String.isEmpty"),
                     fixture.received);
         }
     }

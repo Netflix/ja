@@ -215,7 +215,7 @@ class CodeInsightTest {
                 else if (query.get(1).equals("origin")) expected.addAll(List.of("--format", "json", "-l", "--source", "none", "--show-origin", "--visibility", "all"));
                 else {
                     if (query.get(1).equals("module")) expected.addAll(List.of("--kind", "module"));
-                    else if (query.get(1).equals("member")) expected.addAll(List.of("--kind", "method", "--kind", "field"));
+                    else if (query.get(1).equals("member")) expected.addAll(List.of("--kind", "method", "--kind", "field", "--visibility", "all"));
                     else expected.addAll(List.of("--kind", "type", "--kind", "method", "--kind", "field"));
                     expected.addAll(List.of("--source", switch (query.get(1)) {
                         case "module" -> "definition";
@@ -282,7 +282,7 @@ class CodeInsightTest {
                                 "--module", "example.app"));
                         expected.addAll(switch (subject) {
                             case "module" -> List.of("--kind", "module");
-                            case "member" -> List.of("--kind", "method", "--kind", "field");
+                            case "member" -> List.of("--kind", "method", "--kind", "field", "--visibility", "all");
                             default -> List.of("--kind", "type", "--kind", "method", "--kind", "field");
                         });
                         expected.addAll(List.of("--source", scope,
@@ -385,7 +385,7 @@ class CodeInsightTest {
             assertEquals(List.of("java.lang.String"), Ja.complete(request, tools).stream().map(Completion::value).toList());
             assertEquals(List.of("__complete", "--module-source-path", "example.app=" + directory,
                     "--module", "example.app", "-C", directory.toString(),
-                    "--kind", "method", "--kind", "field", "java.lang.Str"), jist.arguments);
+                    "--kind", "method", "--kind", "field", "--visibility", "all", "java.lang.Str"), jist.arguments);
 
             arguments = new ArrayList<>(List.of("describe", "file"));
             arguments.addAll(options);
@@ -479,7 +479,7 @@ class CodeInsightTest {
         var tools = ToolRuntime.of(new Probe("jig"), jist);
         for (var query : List.of(
                 List.of("describe", "module", "--kind", "module"), List.of("describe", "type", "--kind", "type"),
-                List.of("describe", "member", "--kind", "method", "--kind", "field"),
+                List.of("describe", "member", "--kind", "method", "--kind", "field", "--visibility", "all"),
                 List.of("describe", "types", "--kind", "type"), List.of("describe", "origin"),
                 List.of("find", "usages", "--usages"),
                 List.of("find", "callers", "--callers"), List.of("find", "callees", "--callees"),

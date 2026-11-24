@@ -25,7 +25,7 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
     public enum Subject {
         MODULE("module", "Describe a Java module", List.of("--kind", "module")),
         TYPE("type", "Describe a Java type and its API", List.of("--kind", "type", "--kind", "method", "--kind", "field")),
-        MEMBER("member", "Show a method or field's signature and Javadoc", List.of("--kind", "method", "--kind", "field")),
+        MEMBER("member", "Show a method or field's signature and Javadoc", List.of("--kind", "method", "--kind", "field", "--visibility", "all")),
         FILE("file", "Describe declarations in a source or class file", List.of("--kind", "type", "--kind", "method", "--kind", "field")),
         TYPES("types", "List resolved types for a Java type or source file", List.of("--referenced-types")),
         ORIGIN("origin", "Show where a Java symbol is resolved", List.of());
