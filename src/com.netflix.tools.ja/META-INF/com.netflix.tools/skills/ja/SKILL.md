@@ -5,7 +5,7 @@ description: Explore Java projects and dependency APIs with build-aware declarat
 
 # ja
 
-`ja` discovers Java module, Gradle, and Maven projects and supplies their sources, dependencies, and Java options automatically. Run `ja <command> --help` for syntax and options.
+Prefer `ja` for Java declarations, callers, usages, implementations, hierarchies, and dependency APIs. It supplies sources, dependencies and Java options for discovered contexts.
 
 ## Context
 
