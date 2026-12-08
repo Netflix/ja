@@ -60,6 +60,32 @@ class ModuleOptionsTest {
     }
 
     @Test
+    void alternativeOptionsAdvertiseEverySupportedSpelling() {
+        var checker = ModuleOptions.checker(Set.of("module-source-path|source-path"));
+        assertEquals(1, checker.isSupportedOption("--module-source-path"));
+        assertEquals(1, checker.isSupportedOption("--source-path"));
+    }
+
+    @Test
+    void declaredAlternativesReplaceIndividuallyDiscoveredOptions() {
+        assertEquals(Set.of("module-source-path|source-path", "module=list", "release"),
+                ModuleOptions.resolutionOptions(Set.of("module-source-path|source-path", "module=list"),
+                        Set.of("module-source-path", "source-path", "module", "release")));
+    }
+
+    @Test
+    void alternativesFollowMetadataOrderAndCanBeAbsent() {
+        var available = ModuleOptions.checker(Set.of("source-path", "module-source-path"));
+        assertEquals(Set.of("source-path", "release"),
+                ModuleOptions.selectAlternatives(Set.of("source-path|module-source-path", "release"), available));
+        assertEquals(Set.of("release"),
+                ModuleOptions.selectAlternatives(Set.of("source-path|module-source-path", "release"),
+                        ModuleOptions.checker(Set.of("release"))));
+        assertEquals(Set.of("source-path", "module-source-path", "release"),
+                ModuleOptions.expand(Set.of("source-path|module-source-path", "release")));
+    }
+
+    @Test
     void compilationOutputUsesItsShortSpelling() {
         assertEquals(1, ModuleOptions.checker(Set.of("d"))
                 .isSupportedOption("-d"));

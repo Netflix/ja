@@ -16,6 +16,7 @@ package com.netflix.tools.launcher;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -82,26 +83,56 @@ public final class ModuleOptions {
     /** Returns the subset of declared options that jig can resolve. */
     public static Set<String> resolutionOptions(Set<String> declared) {
         return declared.stream()
-                .filter(specification -> {
-                    var option = KNOWN_OPTIONS.get(baseSpecification(specification));
-                    return option == null || option.resolution();
-                })
+                .map(specification -> Arrays.stream(specification.split("\\|", -1))
+                        .filter(alternative -> {
+                            var option = KNOWN_OPTIONS.get(baseSpecification(alternative));
+                            return option == null || option.resolution();
+                        })
+                        .collect(Collectors.joining("|")))
+                .filter(specification -> !specification.isEmpty())
                 .collect(Collectors.toUnmodifiableSet());
     }
 
     public static Set<String> resolutionOptions(Set<String> declared, Set<String> discovered) {
         var options = new LinkedHashSet<>(discovered);
         var explicit = resolutionOptions(declared);
-        if (explicit.stream().anyMatch(option -> baseSpecification(option).equals("module"))) {
-            options.removeIf(option -> baseSpecification(option).equals("module"));
-        }
+        var explicitKeys = expand(explicit).stream()
+                .map(ModuleOptions::baseSpecification)
+                .collect(Collectors.toSet());
+        options.removeIf(option -> explicitKeys.contains(baseSpecification(option)));
         options.addAll(explicit);
         return Set.copyOf(options);
     }
 
+    /** Expands ordered alternatives into individually resolvable option specifications. */
+    public static Set<String> expand(Set<String> specifications) {
+        return specifications.stream()
+                .flatMap(specification -> Arrays.stream(specification.split("\\|", -1)))
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** Selects the first available option in each ordered alternatives group. */
+    public static Set<String> selectAlternatives(Set<String> specifications, OptionChecker available) {
+        return specifications.stream()
+                .map(specification -> {
+                    if (!specification.contains("|")) {
+                        return specification;
+                    }
+                    return Arrays.stream(specification.split("\\|", -1))
+                            .filter(alternative -> {
+                                var option = KNOWN_OPTIONS.get(baseSpecification(alternative));
+                                return option != null && option.descriptor().names().stream()
+                                        .anyMatch(name -> available.isSupportedOption(name) >= 0);
+                            })
+                            .findFirst().orElse("");
+                })
+                .filter(specification -> !specification.isEmpty())
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
     /** Returns an option checker for the exact declared option specifications. */
     public static OptionChecker checker(Set<String> declared) {
-        Set<String> options = declared.stream()
+        Set<String> options = expand(declared).stream()
                 .map(ModuleOptions::baseSpecification)
                 .collect(Collectors.toUnmodifiableSet());
         return spelling -> {

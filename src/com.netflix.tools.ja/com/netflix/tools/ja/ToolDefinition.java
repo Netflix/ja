@@ -112,18 +112,19 @@ public record ToolDefinition(
         requireIdentifier("provider", provider);
         Objects.requireNonNull(version);
         options = Set.copyOf(options);
-        for (String option : options) {
+        var expandedOptions = ModuleOptions.expand(options);
+        for (String option : expandedOptions) {
             if (!option.matches("[a-z][a-z0-9-]*(?:=(?:single|list|main|roots))?")) {
                 throw new IllegalArgumentException("Invalid option key: " + option);
             }
         }
-        if (options.stream()
+        if (expandedOptions.stream()
                 .filter(option -> option.equals("module") || option.startsWith("module="))
                 .count()
                 > 1) {
             throw new IllegalArgumentException("Conflicting module option forms");
         }
-        if (options.contains("module=roots") && !options.contains("add-modules")) {
+        if (expandedOptions.contains("module=roots") && !expandedOptions.contains("add-modules")) {
             throw new IllegalArgumentException("module=roots requires add-modules");
         }
         defaults = List.copyOf(defaults);

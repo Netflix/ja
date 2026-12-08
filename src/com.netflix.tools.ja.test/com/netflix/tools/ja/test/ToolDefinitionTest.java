@@ -125,6 +125,14 @@ class ToolDefinitionTest {
     }
 
     @Test
+    void readsOrderedOptionAlternatives() throws Exception {
+        var tool = definition("compiler", "options=module-path,module-source-path|source-path\n");
+        assertEquals(Set.of("module-path", "module-source-path|source-path"), tool.options());
+        assertEquals(1, tool.isSupportedOption("--module-source-path"));
+        assertEquals(1, tool.isSupportedOption("--source-path"));
+    }
+
+    @Test
     void rejectsOptionSpellingsRatherThanNormalizedKeys() {
         assertThrows(IllegalArgumentException.class, () -> definition("broken", "options=--module-path\n"));
     }

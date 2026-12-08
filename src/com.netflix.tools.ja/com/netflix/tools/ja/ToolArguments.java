@@ -27,6 +27,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import javax.tools.OptionChecker;
 
+import com.netflix.tools.launcher.ModuleOptions;
+
 /**
  * Extracts, selects, and composes standard module-system arguments for tools
  * and launchers.
@@ -244,6 +246,22 @@ public final class ToolArguments {
             }
         }
         return List.copyOf(paths);
+    }
+
+    static List<String> selectAlternatives(List<String> arguments, Set<String> specifications) {
+        if (specifications.stream().noneMatch(specification -> specification.contains("|"))) {
+            return arguments;
+        }
+        var source = ModuleOptions.checker(specifications);
+        var present = new LinkedHashSet<String>();
+        // Use the argument parser so option operands cannot be mistaken for options.
+        select(arguments, source, option -> {
+            present.add(option);
+            return -1;
+        });
+        var selected = ModuleOptions.selectAlternatives(specifications,
+                option -> present.contains(option) ? source.isSupportedOption(option) : -1);
+        return select(arguments, source, ModuleOptions.checker(selected));
     }
 
     public static List<String> select(List<String> arguments, OptionChecker source, OptionChecker consumer) {
