@@ -61,7 +61,7 @@ class ToolCatalogTest {
         assertEquals(Optional.empty(), probe.module());
         assertEquals(Set.of("module-path", "module=list"), probe.options());
         assertEquals(
-                Set.of("module-path", "upgrade-module-path", "module-source-path", "module=list", "add-modules", "release",
+                Set.of("module-path", "upgrade-module-path", "module-source-path|source-path", "module=list", "add-modules", "release",
                         "enable-preview", "add-exports"),
                 catalog.definition("javadoc").options());
         assertEquals(Set.of("module-path", "upgrade-module-path", "add-modules", "module=roots", "multi-release"),

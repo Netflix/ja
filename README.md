@@ -203,6 +203,8 @@ Several bundled tools underpin the command implementation:
 - [jist](https://github.com/Netflix/jist) provides source aware symbol search, providing a grep style interface for understanding class files and their associated sources. Gives coding agents access to symbols and sources without indexing, LSPs or MCPs while interoperating with other build tools via an argument file contract
 - [jdocserver](https://github.com/Netflix/jdocserver) serves locally browsable API documentation
 
+Tool metadata can declare ordered alternatives in its `options` property. For example, `module-source-path|source-path` selects the first option with a resolved value for the selected project context. Comma-separated options remain independent: `module-source-path,source-path` supplies both when available. The built-in `javac` and `javadoc` definitions use alternatives because those commands cannot accept both source paths together. Selection applies only to automatically supplied arguments.
+
 ## Agent Skills
 
 `ja skill` lists tools in the current installation that publish an [Agent Skill](https://agentskills.io/). `ja skill <tool>` prints the version-matched `SKILL.md` supplied by that tool:

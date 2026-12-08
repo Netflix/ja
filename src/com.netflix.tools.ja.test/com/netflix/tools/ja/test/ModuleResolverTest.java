@@ -52,6 +52,66 @@ class ModuleResolverTest {
     }
 
     @Test
+    void selectsTheFirstResolvedAlternativeAndPreservesRepeatedOptions() {
+        var queries = new ArrayList<List<String>>();
+        var resolver = new ModuleResolver(ToolRuntime.of(tool((out, arguments) -> {
+            queries.add(arguments);
+            out.print("--source-path attachments.jar --module-source-path example.app=src "
+                    + "--module-source-path example.lib=lib --release 25");
+            return 0;
+        })));
+        var result = resolver.resolve(List.of(), new ResolutionOptions(
+                Set.of("module-source-path|source-path", "release"), false),
+                List.of("--source-path", "user-sources"), InputStream.nullInputStream(), System.err);
+
+        assertEquals(List.of("--resolve-options", "module-source-path,release,source-path",
+                "--no-compile-diagnostics", "--", "--source-path", "user-sources"), queries.getFirst());
+        assertEquals(List.of("--module-source-path", "example.app=src",
+                "--module-source-path", "example.lib=lib", "--release", "25"), result);
+    }
+
+    @Test
+    void usesTheNextAlternativeWhenThePreferredOptionHasNoValue() {
+        var resolver = new ModuleResolver(ToolRuntime.of(tool((out, _) -> {
+            out.print("-cp dependencies");
+            return 0;
+        })));
+        assertEquals(List.of("-cp", "dependencies"),
+                resolver.resolve(List.of(), new ResolutionOptions(Set.of("module-path|class-path"), false),
+                        InputStream.nullInputStream(), System.err));
+    }
+
+    @Test
+    void alternativesRecognizeInlineValuesWithoutTreatingOperandsAsOptions() {
+        var resolver = new ModuleResolver(ToolRuntime.of(tool((out, _) -> {
+            out.print("--source-path=attachments.jar --module-source-path=example.app=src");
+            return 0;
+        })));
+        assertEquals(List.of("--module-source-path=example.app=src"),
+                resolver.resolve(List.of(), new ResolutionOptions(Set.of("module-source-path|source-path"), false),
+                        InputStream.nullInputStream(), System.err));
+
+        resolver = new ModuleResolver(ToolRuntime.of(tool((out, _) -> {
+            out.print("--source-path --module-source-path");
+            return 0;
+        })));
+        assertEquals(List.of("--source-path", "--module-source-path"),
+                resolver.resolve(List.of(), new ResolutionOptions(Set.of("module-source-path|source-path"), false),
+                        InputStream.nullInputStream(), System.err));
+    }
+
+    @Test
+    void independentlyRequestedSourceOptionsRemainTogether() {
+        var resolver = new ModuleResolver(ToolRuntime.of(tool((out, _) -> {
+            out.print("--module-source-path example.app=src --source-path attachments.jar");
+            return 0;
+        })));
+        assertEquals(List.of("--module-source-path", "example.app=src", "--source-path", "attachments.jar"),
+                resolver.resolve(List.of(), new ResolutionOptions(Set.of("module-source-path", "source-path"), false),
+                        InputStream.nullInputStream(), System.err));
+    }
+
+    @Test
     void canEmitCompilationDiagnostics() {
         var runWith = new ArrayList<String>();
         var resolver = new ModuleResolver(ToolRuntime.of(tool((_, arguments) -> {

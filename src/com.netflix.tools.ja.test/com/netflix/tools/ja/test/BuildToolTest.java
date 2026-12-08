@@ -100,6 +100,24 @@ class BuildToolTest {
     }
 
     @Test
+    void sourceAlternativesAreSelectedForEachBuildContext() throws Exception {
+        for (var type : List.of("maven", "gradle")) {
+            Files.deleteIfExists(directory.resolve("pom.xml"));
+            Files.deleteIfExists(directory.resolve("settings.gradle"));
+            var fixture = fixture(type, Set.of("module-source-path|source-path"));
+            fixture.modular = false;
+            assertEquals(0, fixture.run("tool", "capture"));
+            assertEquals(List.of("--source-path", "sources"), fixture.received);
+            assertEquals("module-source-path,source-path", value(fixture.resolution(), "--resolve-options"));
+
+            fixture.modular = true;
+            fixture.received.clear();
+            assertEquals(0, fixture.run("tool", "capture", "--source-path", "user-sources"));
+            assertEquals(List.of("--module-source-path", "sources", "--source-path", "user-sources"), fixture.received);
+        }
+    }
+
+    @Test
     void toolsWithoutProjectOptionsDoNotResolveOrPrepareProjectOutputs() throws Exception {
         var fixture = fixture("maven", Set.of());
         assertEquals(0, fixture.run("-p", "example:app/test", "tool", "capture", "user"));
@@ -335,6 +353,7 @@ class BuildToolTest {
         Path cwd = directory;
         String classPath = "dependencies";
         String modulePath;
+        boolean modular = true;
         List<String> launcherArguments = List.of();
         List<ToolProvider> additionalTools = List.of();
         int status;
@@ -380,7 +399,7 @@ class BuildToolTest {
                     out.println("--module-path \"" + modulePath + "\"");
                 }
                 for (var option : List.of("source-path", "module-source-path")) {
-                    if (options.contains(option)) {
+                    if (options.contains(option) && (!option.equals("module-source-path") || modular)) {
                         out.println("--" + option + " sources");
                     }
                 }

@@ -31,6 +31,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import com.netflix.tools.ja.JmodPackager.Artifacts;
+import com.netflix.tools.launcher.ModuleOptions;
 
 /**
  * Assembles flat, module-named binary, source, documentation, deployment
@@ -186,7 +187,7 @@ final class ModuleAssembler {
             PrintStream err) {
         var arguments = new ArrayList<>(resolutionArguments);
         arguments.add("--resolve-options");
-        arguments.add(options.options().stream()
+        arguments.add(ModuleOptions.expand(options.options()).stream()
                 .sorted()
                 .collect(Collectors.joining(",")));
         if (options.validateRuntimeAccess()) {
@@ -329,8 +330,9 @@ final class ModuleAssembler {
                         PrintStream err)
             throws IOException {
         Files.createDirectories(plan.javadocOutput());
-        var arguments = new ArrayList<String>();
-        arguments.add("@" + plan.javadocArguments());
+        var resolvedArguments = ToolArguments.selectAlternatives(
+                ArgumentFiles.parse(Files.readString(plan.javadocArguments())), javadocOptions.options());
+        var arguments = new ArrayList<>(resolvedArguments);
         arguments.add("-quiet");
         arguments.add("-notimestamp");
         arguments.add("-Xdoclint:all,-missing");
@@ -341,7 +343,6 @@ final class ModuleAssembler {
         arguments.add("-d");
         arguments.add(plan.javadocOutput()
                           .toString());
-        var resolvedArguments = ArgumentFiles.parse(Files.readString(plan.javadocArguments()));
         int release = resolvedArguments.indexOf("--release");
         if (release >= 0 && resolvedArguments.get(release + 1).equals("8")) {
             // --release 8 cannot select sources with --module.

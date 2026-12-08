@@ -25,6 +25,7 @@ import com.netflix.tools.ja.project.ProjectContext;
 import com.netflix.tools.ja.project.ProjectScope;
 import com.netflix.tools.ja.project.ProjectSelection.BuildScope;
 import com.netflix.tools.ja.project.ProjectType;
+import com.netflix.tools.launcher.ModuleOptions;
 
 final class ProjectResolver {
     private final ModuleResolver modules;
@@ -55,7 +56,8 @@ final class ProjectResolver {
 
     private List<String> resolve(ProjectContext context, Set<String> requested, InputStream in, PrintStream err) {
         var anchor = context.catalog().anchor();
-        var options = requested.stream().sorted().collect(Collectors.joining(","));
+        var expanded = ModuleOptions.expand(requested);
+        var options = expanded.stream().sorted().collect(Collectors.joining(","));
         if (options.isEmpty()) {
             return List.of();
         }
@@ -78,14 +80,14 @@ final class ProjectResolver {
                 case ProjectScope.Gradle(var sourceSet, var classpath) -> {
                     arguments.addAll(List.of("gradle", "--root-project-dir", anchor.root().toString(),
                             "--project-path", target.project().selector(), "--source-set", sourceSet, "--classpath", classpath));
-                    if (requested.contains("source-path") || requested.contains("module-source-path")) {
+                    if (expanded.contains("source-path") || expanded.contains("module-source-path")) {
                         arguments.add("--lenient");
                     }
                 }
                 case ProjectScope.Module _ -> throw new IllegalArgumentException("Module context in an external build");
             }
             arguments.addAll(List.of("--resolve-options", options));
-            resolved.add(modules.run(arguments, in, err));
+            resolved.add(ToolArguments.selectAlternatives(modules.run(arguments, in, err), requested));
         }
         return resolved.isEmpty() ? List.of() : resolved.getFirst();
     }

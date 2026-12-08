@@ -23,6 +23,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import com.netflix.tools.launcher.ModuleOptions;
+
 /**
  * Requests from {@code jig} the standard Java options required by a
  * module-aware tool.
@@ -47,7 +49,7 @@ public final class ModuleResolver {
         if (!options.active()) {
             return List.of();
         }
-        return run(arguments(resolutionArguments, options, suppliedArguments), in, err);
+        return ToolArguments.selectAlternatives(run(arguments(resolutionArguments, options, suppliedArguments), in, err), options.options());
     }
 
     private static ArrayList<String> arguments(List<String> resolutionArguments, ResolutionOptions options, List<String> suppliedArguments) {
@@ -82,7 +84,7 @@ public final class ModuleResolver {
     }
 
     private static String optionSpecifications(Set<String> options) {
-        return options.stream()
+        return ModuleOptions.expand(options).stream()
                 .sorted()
                 .collect(Collectors.joining(","));
     }
