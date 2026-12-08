@@ -92,7 +92,7 @@ class CodeInsightTest {
     @Test
     void findSourceOptionsPreserveTheSelectedQuestionAndSubject() throws Exception {
         for (var question : List.of("declarations", "usages", "callers", "callees", "impl", "supertypes")) {
-            var scopes = question.equals("usages") ? List.of("body", "definition", "type", "unit")
+            var scopes = question.equals("usages") ? List.of("body", "signature", "doc", "definition", "type", "unit")
                     : List.of("none", "body", "signature", "doc", "definition", "symbol", "type", "unit");
             var options = new ArrayList<>(List.of(List.of("--context"), List.of("-c"), List.of("--source"), List.of("-s")));
             for (var scope : scopes) {
@@ -103,7 +103,7 @@ class CodeInsightTest {
             }
             for (var option : options) {
                 for (boolean before : List.of(false, true)) {
-                    var arguments = new ArrayList<>(List.of("find", question, "--external"));
+                    var arguments = new ArrayList<>(List.of("find", question, "--project-only"));
                     if (before) arguments.addAll(option);
                     arguments.add("example.Store.save");
                     if (!before) arguments.addAll(option);
@@ -129,7 +129,7 @@ class CodeInsightTest {
                     .map(Completion::value).toList(), question);
             if (question.equals("declarations")) continue;
             for (var options : List.of(List.of("--source"), List.of("-s"), List.of("--source=type"),
-                    List.of("--external", "--source", "definition"))) {
+                    List.of("--project-only", "--source", "definition"))) {
                 var arguments = new ArrayList<>(List.of("find", question));
                 arguments.addAll(options);
                 var jist = new Probe("jist");
@@ -147,7 +147,7 @@ class CodeInsightTest {
             for (var format : List.of("text", "json")) {
                 for (var option : List.of(List.of("--format", format), List.of("--format=" + format))) {
                     for (boolean before : List.of(false, true)) {
-                        var arguments = new ArrayList<>(List.of("find", question, "--external", "-c", "type"));
+                        var arguments = new ArrayList<>(List.of("find", question, "--project-only", "-c", "type"));
                         if (before) arguments.addAll(option);
                         arguments.add("example.Store.save");
                         if (!before) arguments.addAll(option);
@@ -156,7 +156,7 @@ class CodeInsightTest {
                         assertEquals(format.toUpperCase(java.util.Locale.ROOT), request.format().name());
                         assertEquals("example.Store.save", request.target());
                         assertEquals(Optional.of("type"), request.sourceScope());
-                        assertEquals("EXTERNAL", request.search().name());
+                        assertEquals("PROJECT", request.search().name());
                     }
                 }
             }
@@ -211,8 +211,9 @@ class CodeInsightTest {
             assertEquals(0, result, errors.toString());
             var expected = new ArrayList<>(List.of("--module-source-path", "example.app=" + directory, "--module", "example.app"));
             if (query.getFirst().equals("describe")) {
+                if (!query.get(1).equals("types")) expected.addAll(List.of("--format", "json"));
                 if (query.get(1).equals("types")) expected.add("--referenced-types");
-                else if (query.get(1).equals("origin")) expected.addAll(List.of("--format", "json", "-l", "--source", "none", "--show-origin", "--visibility", "all"));
+                else if (query.get(1).equals("origin")) expected.addAll(List.of("-l", "--source", "none", "--show-origin", "--visibility", "all"));
                 else {
                     if (query.get(1).equals("module")) expected.addAll(List.of("--kind", "module"));
                     else if (query.get(1).equals("member")) expected.addAll(List.of("--kind", "method", "--kind", "field", "--visibility", "all"));
@@ -224,12 +225,58 @@ class CodeInsightTest {
                     }));
                 }
             } else {
-                expected.addAll(List.of("--exclude-application-classes", "--exclude-system-modules"));
+                expected.add("--exclude-system-modules");
+                if (query.get(1).equals("impl")) expected.addAll(List.of("--visibility", "all"));
                 expected.add(query.get(1).equals("impl") ? "--subtypes" : "--" + query.get(1));
             }
             boolean sourceFile = query.get(1).equals("file") || query.get(1).equals("types") && query.getLast().endsWith(".java");
             expected.add(sourceFile ? directory.resolve("Example.java").toString() : query.getLast());
             assertEquals(expected, jist.arguments, query.toString());
+            assertEquals(query.get(1).equals("impl") ? 2 : 1, jist.invocations.size(), query.toString());
+        }
+    }
+
+    @Test
+    void usageKindsFilterContainingDeclarationsAndPreserveContext(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("module-info.java"), "module example.app {}");
+        for (var kindOptions : List.of(List.of("--kind", "method"), List.of("--kind=method"),
+                List.of("--kind", "method", "--kind", "field"))) {
+            for (var format : List.of("text", "json")) {
+                var arguments = new ArrayList<>(List.of("find", "usages", "--project-only", "--context", "signature",
+                        "--format", format));
+                arguments.addAll(kindOptions);
+                arguments.add("example.Marker");
+                var parsed = JaInvocation.parse(directory, arguments.toArray(String[]::new));
+                var request = assertInstanceOf(Command.Find.class, parsed.command()).request();
+                var kinds = kindOptions.size() == 4 ? List.of("method", "field") : List.of("method");
+                assertEquals(kinds, request.kinds());
+                var jist = new Probe("jist");
+                var errors = new ByteArrayOutputStream();
+                int result = new CommandRunner(ModuleLayer.boot(), ToolRuntime.of(new Probe("jig"), jist),
+                        new ToolCatalog(List.of()), () -> null).run(parsed, InputStream.nullInputStream(),
+                                new PrintStream(new ByteArrayOutputStream()), new PrintStream(errors));
+                assertEquals(0, result, errors.toString());
+                var expected = new ArrayList<>(List.of("--usages", "example.Marker"));
+                kinds.forEach(kind -> expected.addAll(List.of("--kind", kind)));
+                expected.addAll(List.of("--source", "signature"));
+                assertEquals(expected, jist.arguments.subList(jist.arguments.indexOf("--usages"), jist.arguments.size()));
+            }
+        }
+    }
+
+    @Test
+    void completesUsageKindsAndTargetsIndependently(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("module-info.java"), "module example.app {}");
+        assertEquals(List.of("method"), complete(List.of("find", "usages", "--kind"), "met"));
+        assertEquals(List.of("signature"), complete(List.of("find", "usages", "--context"), "sig"));
+        for (var options : List.of(List.of("--kind", "method"), List.of("--kind=method", "--context", "signature"))) {
+            var arguments = new ArrayList<>(List.of("find", "usages"));
+            arguments.addAll(options);
+            var jist = new Probe("jist");
+            var request = new CompletionRequest(new ToolInvocation(directory, arguments), "java.lang.Str");
+            assertEquals(List.of("java.lang.String"), Ja.complete(request, ToolRuntime.of(new Probe("jig"), jist)).stream()
+                    .map(Completion::value).toList());
+            assertEquals(List.of("--usages", "java.lang.Str"), jist.arguments.subList(jist.arguments.size() - 2, jist.arguments.size()));
         }
     }
 
@@ -279,7 +326,7 @@ class CodeInsightTest {
 
                         assertEquals(0, result, errors.toString());
                         var expected = new ArrayList<>(List.of("--module-source-path", "example.app=" + directory,
-                                "--module", "example.app"));
+                                "--module", "example.app", "--format", "json"));
                         expected.addAll(switch (subject) {
                             case "module" -> List.of("--kind", "module");
                             case "member" -> List.of("--kind", "method", "--kind", "field", "--visibility", "all");
@@ -411,7 +458,7 @@ class CodeInsightTest {
         assertEquals(List.of(
                 "--module-source-path", "example.app=" + directory,
                 "--module", "example.app",
-                "--exclude-application-classes", "--exclude-system-modules",
+                "--exclude-system-modules",
                 "-l", "--source", "none", "--visibility", "all",
                 "--kind", "type", "-e", "\\QQueue\\E"), jist.arguments);
     }
@@ -434,7 +481,7 @@ class CodeInsightTest {
                             new PrintStream(errors));
             assertEquals(0, result, errors.toString());
             assertEquals(List.of("--module-source-path", "example.app=" + directory,
-                    "--module", "example.app", "--exclude-application-classes", "--exclude-system-modules",
+                    "--module", "example.app", "--exclude-system-modules",
                     "-l", "--source", "none", "--visibility", "all", "-i", "-e", "^get.*Count$",
                     "example.Counter"), jist.arguments);
         }
@@ -450,11 +497,32 @@ class CodeInsightTest {
     }
 
     @Test
-    void findSearchOptionsAddExternalAndSystemCode(@TempDir Path directory) throws Exception {
+    void findSearchBoundariesAreExplicitAndComplete() throws Exception {
+        for (var question : List.of("declarations", "usages", "callers", "callees", "impl", "supertypes")) {
+            for (var option : List.of("", "--project-only", "--all")) {
+                var arguments = new ArrayList<>(List.of("find", question));
+                if (!option.isEmpty()) arguments.add(option);
+                arguments.add("example.Store");
+                var parsed = JaInvocation.parse(Path.of(""), arguments.toArray(String[]::new));
+                var request = assertInstanceOf(Command.Find.class, parsed.command()).request();
+                assertEquals(switch (option) {
+                    case "--project-only" -> "PROJECT";
+                    case "--all" -> "ALL";
+                    default -> "APPLICATION";
+                }, request.search().name(), arguments.toString());
+            }
+            var completion = new CompletionRequest(new ToolInvocation(List.of("find", question)), "--p");
+            assertEquals(List.of("--project-only"), Ja.complete(completion, ToolRuntime.of()).stream()
+                    .map(Completion::value).toList());
+        }
+    }
+
+    @Test
+    void findSearchOptionsRestrictProjectOrIncludeSystemCode(@TempDir Path directory) throws Exception {
         Files.writeString(directory.resolve("module-info.java"), "module example.app {}");
         for (var query : List.of(
                 List.of("find", "callers", "example.Target.run"),
-                List.of("find", "callers", "--external", "example.Target.run"),
+                List.of("find", "callers", "--project-only", "example.Target.run"),
                 List.of("find", "callers", "--all", "example.Target.run"))) {
             var jist = new Probe("jist");
             var errors = new ByteArrayOutputStream();
@@ -466,7 +534,7 @@ class CodeInsightTest {
                             new PrintStream(errors));
 
             assertEquals(0, result, errors.toString());
-            assertEquals(query.size() == 3, jist.arguments.contains("--exclude-application-classes"), query.toString());
+            assertEquals(query.contains("--project-only"), jist.arguments.contains("--exclude-application-classes"), query.toString());
             assertEquals(!query.contains("--all"), jist.arguments.contains("--exclude-system-modules"), query.toString());
         }
     }
@@ -530,9 +598,10 @@ class CodeInsightTest {
         assertEquals("result :first\nresult :second\nshared result\n", output.toString());
         assertEquals(2, jist.invocations.size());
         for (var arguments : jist.invocations) {
-            assertEquals(List.of("--exclude-application-classes", "--exclude-system-modules", "--format", "json"),
-                    arguments.subList(arguments.size() - 6, arguments.size() - 2));
-            assertEquals(List.of("--callers", "example.Target.run"), arguments.subList(arguments.size() - 2, arguments.size()));
+            assertTrue(arguments.contains("--exclude-system-modules"), arguments.toString());
+            assertFalse(arguments.contains("--exclude-application-classes"), arguments.toString());
+            assertEquals(List.of("--format", "json", "--callers", "example.Target.run"),
+                    arguments.subList(arguments.indexOf("--format"), arguments.size()));
         }
     }
 
@@ -769,7 +838,7 @@ class CodeInsightTest {
         assertEquals(0, result, errors.toString());
         assertEquals("implementation :first\nimplementation :second\n", output.toString());
         assertEquals(4, jist.invocations.size());
-        assertEquals(2, jist.invocations.stream().filter(arguments -> arguments.contains("--exclude-application-classes")).count());
+        assertEquals(0, jist.invocations.stream().filter(arguments -> arguments.contains("--exclude-application-classes")).count());
         assertEquals(2, jist.invocations.stream().filter(arguments -> arguments.contains("--exclude-system-modules")).count());
         assertEquals(2, jist.invocations.stream().filter(arguments -> arguments.contains("--subtypes")).count());
     }
@@ -822,7 +891,7 @@ class CodeInsightTest {
             var lookup = new ArrayList<>(context);
             lookup.addAll(List.of("--format", "json", "-l", "--kind", "type", "--source", "none", "--visibility", "all", "example.Root"));
             var query = new ArrayList<>(context);
-            query.addAll(List.of("--exclude-application-classes", "--exclude-system-modules", "--subtypes", "example.Root"));
+            query.addAll(List.of("--exclude-system-modules", "--visibility", "all", "--subtypes", "example.Root"));
             assertEquals(List.of(lookup, query), jist.invocations, kind);
             assertEquals(1, jig.invocations.size());
             assertEquals("", output.toString());
@@ -1184,6 +1253,8 @@ class CodeInsightTest {
                 }
                 if (lookupStatus != 0) err.println("lookup failed");
                 return lookupStatus;
+            } else if (arguments.contains("--format")) {
+                out.println("{\"format\":\"jist\",\"version\":1,\"results\":[{\"text\":\"selected declaration\"}],\"exitCode\":0}");
             }
             return 0;
         }

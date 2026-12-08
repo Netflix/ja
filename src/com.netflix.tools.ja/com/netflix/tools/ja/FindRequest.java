@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
 /** A question about code related to a subject in the selected context. */
 public record FindRequest(Question question, String target, Search search, List<String> kinds,
         List<String> expressions, boolean ignoreCase, Optional<String> sourceScope, Format format) {
-    private static final List<String> DECLARATION_KINDS = List.of(
+    static final List<String> DECLARATION_KINDS = List.of(
             "module", "package", "type", "class", "interface", "enum", "record", "annotation", "method", "field");
 
     public enum Format {
@@ -40,8 +40,8 @@ public record FindRequest(Question question, String target, Search search, List<
     }
 
     public enum Search {
-        SOURCE,
-        EXTERNAL,
+        PROJECT,
+        APPLICATION,
         ALL
     }
 
@@ -76,15 +76,21 @@ public record FindRequest(Question question, String target, Search search, List<
         }
 
         List<String> sourceScopes() {
-            return this == USAGES ? List.of("body", "definition", "type", "unit") : SourceOption.SCOPES;
+            return this == USAGES ? List.of("body", "signature", "doc", "definition", "type", "unit") : SourceOption.SCOPES;
+        }
+
+        boolean acceptsKinds() {
+            return this == DECLARATIONS || this == USAGES;
         }
 
         boolean completesTarget(List<String> arguments) {
             var remaining = new ArrayList<String>();
             for (int index = 0; index < arguments.size(); index++) {
                 String argument = arguments.get(index);
-                if (argument.equals("--format")) index++;
-                else if (!argument.startsWith("--format=") && !argument.equals("--external") && !argument.equals("--all")) {
+                if (argument.equals("--format") || acceptsKinds() && argument.equals("--kind")) {
+                    if (++index >= arguments.size()) return false;
+                } else if (!argument.startsWith("--format=") && !(acceptsKinds() && argument.startsWith("--kind="))
+                        && !argument.equals("--project-only") && !argument.equals("--all")) {
                     remaining.add(argument);
                 }
             }
@@ -98,7 +104,7 @@ public record FindRequest(Question question, String target, Search search, List<
     }
 
     public FindRequest(Question question, String target) {
-        this(question, target, Search.SOURCE, List.of(), List.of(), false);
+        this(question, target, Search.APPLICATION, List.of(), List.of(), false);
     }
 
     public FindRequest(Question question, String target, Search search, List<String> kinds,
@@ -127,8 +133,8 @@ public record FindRequest(Question question, String target, Search search, List<
         if (question != Question.DECLARATIONS && (!expressions.isEmpty() || ignoreCase)) {
             throw new IllegalArgumentException("--regexp and --ignore-case are supported only by find declarations");
         }
-        if (question != Question.DECLARATIONS && !kinds.isEmpty()) {
-            throw new IllegalArgumentException("--kind is supported only by find declarations");
+        if (!question.acceptsKinds() && !kinds.isEmpty()) {
+            throw new IllegalArgumentException("--kind is supported only by find declarations and find usages");
         }
     }
 
@@ -137,7 +143,7 @@ public record FindRequest(Question question, String target, Search search, List<
             throw usage();
         }
         var question = Question.parse(arguments.getFirst());
-        var search = Search.SOURCE;
+        var search = Search.APPLICATION;
         var kinds = new ArrayList<String>();
         var expressions = new ArrayList<String>();
         boolean ignoreCase = false;
@@ -155,19 +161,19 @@ public record FindRequest(Question question, String target, Search search, List<
                 format = Format.parse(arguments.get(index));
             } else if (argument.startsWith("--format=")) {
                 format = Format.parse(argument.substring("--format=".length()));
-            } else if (argument.equals("--external") || argument.equals("--all")) {
-                var selected = argument.equals("--external") ? Search.EXTERNAL : Search.ALL;
-                if (search != Search.SOURCE) {
-                    throw new IllegalArgumentException("--external and --all may not be combined");
+            } else if (argument.equals("--project-only") || argument.equals("--all")) {
+                var selected = argument.equals("--project-only") ? Search.PROJECT : Search.ALL;
+                if (search != Search.APPLICATION) {
+                    throw new IllegalArgumentException("--project-only and --all may not be combined");
                 }
                 search = selected;
             } else if (argument.equals("--kind")) {
-                if (question != Question.DECLARATIONS || ++index >= arguments.size()) {
+                if (!question.acceptsKinds() || ++index >= arguments.size()) {
                     throw usage();
                 }
                 kinds.add(parseKind(arguments.get(index)));
             } else if (argument.startsWith("--kind=")) {
-                if (question != Question.DECLARATIONS) {
+                if (!question.acceptsKinds()) {
                     throw usage();
                 }
                 kinds.add(parseKind(argument.substring("--kind=".length())));
@@ -200,7 +206,7 @@ public record FindRequest(Question question, String target, Search search, List<
 
     private static IllegalArgumentException usage() {
         return new IllegalArgumentException(
-                "Usage: ja find <declarations|usages|callers|callees|impl|supertypes> [--external|--all] [--context[=<scope>]] [--format <text|json>] [--kind <kind>] [-i] [-e <expression>] [<subject>]");
+                "Usage: ja find <declarations|usages|callers|callees|impl|supertypes> [--project-only|--all] [--context[=<scope>]] [--format <text|json>] [--kind <kind>] [-i] [-e <expression>] [<subject>]");
     }
 
     List<String> arguments() {
@@ -218,9 +224,12 @@ public record FindRequest(Question question, String target, Search search, List<
             }
             return List.copyOf(arguments);
         }
-        return question == Question.IMPL
-                ? List.of("-l", "--kind", "type", "--source", "none", "--visibility", "all", target)
-                : withSource(List.of(question.options.getFirst(), target));
+        if (question == Question.IMPL) {
+            return List.of("-l", "--kind", "type", "--source", "none", "--visibility", "all", target);
+        }
+        var arguments = new ArrayList<>(List.of(question.options.getFirst(), target));
+        kinds.forEach(kind -> arguments.addAll(List.of("--kind", kind)));
+        return withSource(arguments);
     }
 
     /** Leaves method validation, including inherited methods absent from declaration listings, to jist. */
@@ -229,11 +238,12 @@ public record FindRequest(Question question, String target, Search search, List<
                         || target.indexOf('.') < 0 && name.substring(name.lastIndexOf('.') + 1).equals(target))
                 .distinct()
                 .toList();
+        var arguments = new ArrayList<>(List.of("--visibility", "all"));
         if (types.isEmpty()) {
-            return withSource(List.of("--overrides", target));
+            arguments.addAll(List.of("--overrides", target));
+        } else {
+            types.forEach(name -> arguments.addAll(List.of("--subtypes", name)));
         }
-        var arguments = new ArrayList<String>();
-        types.forEach(name -> arguments.addAll(List.of("--subtypes", name)));
         return withSource(arguments);
     }
 

@@ -49,7 +49,7 @@ final class InsightSearchCoordinator {
     }
 
     synchronized List<String> arguments(List<String> arguments, List<String> resolutionArguments, Path workingDirectory) {
-        boolean excludeApplication = search == FindRequest.Search.SOURCE
+        boolean excludeApplication = search == FindRequest.Search.PROJECT
                 || !applicationSearches.add(applicationKey(resolutionArguments, workingDirectory));
         boolean excludeSystem = search != FindRequest.Search.ALL
                 || !systemSearches.add(systemKey(resolutionArguments, workingDirectory));
@@ -91,7 +91,7 @@ final class InsightSearchCoordinator {
 
     static List<String> arguments(FindRequest.Search search, List<String> arguments) {
         var selected = new ArrayList<String>();
-        if (search == FindRequest.Search.SOURCE) {
+        if (search == FindRequest.Search.PROJECT) {
             selected.add("--exclude-application-classes");
         }
         if (search != FindRequest.Search.ALL) {

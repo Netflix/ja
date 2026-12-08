@@ -98,6 +98,26 @@ class InsightSemanticTest {
                     public void invoke(SelectionSubject subject) { subject.perform(); int value = SelectionSubject.VALUE; }
                 }
                 """);
+        Files.writeString(MAIN.resolve("sample/Marker.java"), """
+                package sample;
+                public @interface Marker {}
+                """);
+        Files.writeString(MAIN.resolve("sample/Marked.java"), """
+                package sample;
+                @Marker
+                public class Marked {
+                    @Marker Object field;
+                    /** Provides a value. */
+                    @Marker
+                    Object provide(@Marker Object value) {
+                        Class<?> annotationClass = Marker.class;
+                        return value;
+                    }
+                    Class<?> referenceOnly() {
+                        return Marker.class;
+                    }
+                }
+                """);
         Files.writeString(MAIN.resolve("sample/SourceContract.java"), """
                 package sample;
                 public interface SourceContract {
@@ -136,6 +156,19 @@ class InsightSemanticTest {
                     public void verify(SelectionSubject subject) { subject.perform(); }
                 }
                 """);
+        Files.writeString(MAIN.resolve("sample/EmptyApi.java"), "package sample; public interface EmptyApi {}\n");
+        Files.writeString(MAIN.resolve("sample/Construction.java"), """
+                package sample;
+                public class Construction {
+                    private static class Builder {
+                        /** Build from a value. */
+                        private Builder(String value) {
+                            System.out.println(value);
+                        }
+                        private void unrelated() {}
+                    }
+                }
+                """);
         var dependency = ROOT.resolve("dependency-source/sample/dependency/DependencySource.java");
         Files.createDirectories(dependency.getParent());
         Files.createDirectories(DEPENDENCIES);
@@ -160,11 +193,36 @@ class InsightSemanticTest {
                     }
                 }
                 """);
+        var factory = dependency.resolveSibling("DependencyFactory.java");
+        Files.writeString(factory, """
+                package sample.dependency;
+                public class DependencyFactory {
+                    public interface Service { String work(); }
+                    private static final class PrivateBoundaryService implements Service {
+                        public String work() { return "private dependency implementation"; }
+                    }
+                }
+                class PackageBoundaryService implements DependencyFactory.Service {
+                    public String work() { return "package dependency implementation"; }
+                }
+                """);
+        Files.writeString(MAIN.resolve("sample/ProjectBoundaryService.java"), """
+                package sample;
+                public class ProjectBoundaryService implements sample.dependency.DependencyFactory.Service {
+                    public String work() { return "project implementation"; }
+                    public String invoke(sample.dependency.DependencyFactory.Service service) {
+                        return service.work();
+                    }
+                }
+                """);
         assertEquals(0, javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null,
-                "-g", "-parameters", "-d", DEPENDENCIES.toString(), dependency.toString()));
+                "-g", "-parameters", "-d", DEPENDENCIES.toString(), dependency.toString(), factory.toString()));
         try (var jar = new JarOutputStream(Files.newOutputStream(DEPENDENCY_SOURCES))) {
             jar.putNextEntry(new JarEntry("sample/dependency/DependencySource.java"));
             Files.copy(dependency, jar);
+            jar.closeEntry();
+            jar.putNextEntry(new JarEntry("sample/dependency/DependencyFactory.java"));
+            Files.copy(factory, jar);
             jar.closeEntry();
         }
         for (var namespace : List.of("alpha", "beta")) {
@@ -277,6 +335,123 @@ class InsightSemanticTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
+    void declarationSearchIncludesDependenciesAndCanBeLimitedToProjects(boolean focused) throws Exception {
+        for (boolean projectOnly : List.of(false, true)) {
+            var command = new ArrayList<>(List.of("find", "declarations", "--kind", "type"));
+            if (projectOnly) command.add("--project-only");
+            var result = run(focused, command, "BoundaryService");
+            assertEquals(0, result.status(), result.error());
+            assertEquals("", result.error());
+            assertEquals(projectOnly ? 1 : 3, result.output().lines().count(), result.output());
+            assertTrue(result.output().contains("sample.ProjectBoundaryService"), result.output());
+            if (!projectOnly) {
+                assertTrue(result.output().contains("sample.dependency.DependencyFactory.PrivateBoundaryService"), result.output());
+                assertTrue(result.output().contains("sample.dependency.PackageBoundaryService"), result.output());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void implementationSearchIncludesPrivateAndPackageClasses(boolean focused) throws Exception {
+        for (var options : List.of(List.<String>of(), List.of("--context"))) {
+            var command = new ArrayList<>(List.of("find", "impl", "--all"));
+            command.addAll(options);
+            var result = run(focused, command, "sample.dependency.DependencyFactory.Service");
+            assertEquals(0, result.status(), result.error());
+            assertEquals("", result.error());
+            assertTrue(result.output().contains("class PrivateBoundaryService implements Service"), result.output());
+            assertTrue(result.output().contains("class PackageBoundaryService implements DependencyFactory.Service"), result.output());
+            assertTrue(result.output().contains("class ProjectBoundaryService implements sample.dependency.DependencyFactory.Service"), result.output());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void projectOnlySearchKeepsDependenciesAvailableForResolution(boolean focused) throws Exception {
+        var implementation = run(focused, List.of("find", "impl", "--project-only"),
+                "sample.dependency.DependencyFactory.Service");
+        assertEquals(0, implementation.status(), implementation.error());
+        assertEquals("", implementation.error());
+        assertEquals(1, implementation.output().lines().count(), implementation.output());
+        assertTrue(implementation.output().contains("class ProjectBoundaryService"), implementation.output());
+
+        var callers = run(focused, List.of("find", "callers", "--project-only"),
+                "sample.dependency.DependencyFactory.Service.work");
+        assertEquals(0, callers.status(), callers.error());
+        assertEquals("", callers.error());
+        assertEquals(1, callers.output().lines().count(), callers.output());
+        assertTrue(callers.output().contains("sample.ProjectBoundaryService.invoke(sample.dependency.DependencyFactory.Service)"),
+                callers.output());
+        assertTrue(callers.output().contains(" -> sample.dependency.DependencyFactory.Service.work()"), callers.output());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void constructorsUseNewAndExpandOnlyWhenRequested(boolean focused) throws Exception {
+        for (var query : List.of(
+                List.of("sample.Construction.Builder.new", "private Builder(String value)", "System.out.println(value);"),
+                List.of("sample.dependency.DependencySource.new", "public DependencySource()", ""))) {
+            for (var options : List.of(List.<String>of(), List.of("--context"))) {
+                var command = new ArrayList<>(List.of("describe", "member"));
+                command.addAll(options);
+                var result = run(focused, command, query.getFirst());
+                assertEquals(0, result.status(), result.error());
+                assertEquals("", result.error());
+                assertTrue(result.output().contains(query.get(1)), result.output());
+                if (!query.get(2).isEmpty()) {
+                    assertEquals(!options.isEmpty(), result.output().contains(query.get(2)), result.output());
+                }
+                assertFalse(result.output().contains("unrelated"), result.output());
+                assertFalse(result.output().contains("class DependencySource"), result.output());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void missingNamedDescriptionsReportTheSubject(boolean focused) throws Exception {
+        for (var target : List.of("sample.Construction.Builder.missing", "Construction.Builder.<init>",
+                "sample.dependency.DependencySource.missing", "sample.dependency.DependencySource.<init>")) {
+            for (var options : List.of(List.<String>of(), List.of("--context"), List.of("--context=none"))) {
+                var command = new ArrayList<>(List.of("describe", "member"));
+                command.addAll(options);
+                var result = run(focused, command, target);
+                assertEquals(1, result.status(), target + "\n" + result.error());
+                assertEquals("", result.output());
+                assertTrue(result.error().contains("not found"), result.error());
+                assertTrue(result.error().contains(target), result.error());
+            }
+        }
+        for (var target : List.of("sample.AbsentType", "AbsentType")) {
+            var result = run(focused, List.of("describe", "type"), target);
+            assertEquals(1, result.status(), target + "\n" + result.error());
+            assertEquals("", result.output());
+            assertTrue(result.error().contains("not found"), result.error());
+            assertTrue(result.error().contains(target), result.error());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void realTypesCanHaveEmptyMemberLists(boolean focused) throws Exception {
+        var result = run(focused, List.of("describe", "member"), "sample.EmptyApi");
+        assertEquals(0, result.status(), result.error());
+        assertEquals("", result.output());
+        assertEquals("", result.error());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void declarationSearchCanHaveNoMatches(boolean focused) throws Exception {
+        var result = run(focused, List.of("find", "declarations", "--kind", "field", "-e", "^absent$"), "sample.Construction");
+        assertEquals(0, result.status(), result.error());
+        assertEquals("", result.output());
+        assertEquals("", result.error());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     void knownPrivateDependencyMembersCanBeDescribedWithoutExpandingTheFile(boolean focused) throws Exception {
         for (var options : List.of(List.<String>of(), List.of("--context"))) {
             var command = new ArrayList<>(List.of("describe", "member"));
@@ -295,7 +470,7 @@ class InsightSemanticTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void declarationSearchCanReadAttachedDependencySource(boolean focused) throws Exception {
-        var result = run(focused, List.of("find", "declarations", "--external", "--kind", "method", "-e", "^nestedValue$", "--source"),
+        var result = run(focused, List.of("find", "declarations", "--kind", "method", "-e", "^nestedValue$", "--source"),
                 "sample.dependency.DependencySource");
         assertEquals(0, result.status(), result.error());
         assertEquals("", result.error());
@@ -411,6 +586,25 @@ class InsightSemanticTest {
         assertEquals(0, result.status(), result.error());
         assertEquals(expected, new TreeSet<>(result.output().lines().toList()));
         assertEquals(expected.size(), result.output().lines().count());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void usageKindsAndNarrowContextWorkThroughProjectAggregation(boolean focused) throws Exception {
+        for (var scope : List.of("signature", "doc")) {
+            for (var format : List.of("text", "json")) {
+                var result = run(focused, List.of("find", "usages", "--kind", "method", "--context", scope,
+                        "--format", format), "sample.Marker");
+                assertEquals(0, result.status(), result.error());
+                assertEquals("", result.error());
+                assertTrue(result.output().contains("Object provide(@Marker Object value) {"), result.output());
+                assertTrue(result.output().contains("Class<?> referenceOnly() {"), result.output());
+                assertEquals(scope.equals("doc"), result.output().contains("/** Provides a value. */"), result.output());
+                assertFalse(result.output().contains("@Marker Object field;"), result.output());
+                assertFalse(result.output().contains("return value;"), result.output());
+                assertFalse(result.output().contains("return Marker.class;"), result.output());
+            }
+        }
     }
 
     private static Result run(boolean focused, List<String> command, String target) throws Exception {

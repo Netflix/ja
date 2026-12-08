@@ -20,6 +20,7 @@ import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.spi.ToolProvider;
@@ -41,6 +42,7 @@ import com.netflix.tools.ja.project.ProjectSelection.Origin;
 import com.netflix.tools.ja.project.ProjectSelection.SelectedProjects;
 import com.netflix.tools.ja.project.ProjectType;
 import com.netflix.tools.json.Json;
+import com.netflix.tools.json.JsonString;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -83,10 +85,102 @@ class InsightOutputTest {
         var rows = IntStream.rangeClosed(1, 12).mapToObj(line -> "{\"text\":\"" + lines.get(line - 1)
                 + "\",\"origin\":{\"kind\":\"source\",\"location\":\"/source/Root.java\",\"line\":" + line + "}}")
                 .collect(Collectors.joining(","));
-        var result = run(directory, true, new ResultJist(rows, "", "", 0),
-                List.of("describe", subject, "--source", "unit", subject.equals("file") ? "Root.java" : "example.Root"));
+        for (boolean global : List.of(false, true)) {
+            var result = run(directory, global, new ResultJist(rows, "", "", 0),
+                    List.of("describe", subject, "--source", "unit", subject.equals("file") ? "Root.java" : "example.Root"));
+            assertEquals(0, result.status(), result.error());
+            assertEquals(String.join("\n", lines) + "\n", result.output());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void fileOutlinesIncludeCopyableNamesAndBoundedReadLocations(boolean global, @TempDir Path directory) throws Exception {
+        var source = directory.resolve("first/src/Store.java");
+        Files.createDirectories(source.getParent());
+        Files.writeString(source, """
+                package example;
+
+                @Deprecated
+                public class Store {
+                    private int value;
+
+                    public int save(int input) {
+                        return value = input;
+                    }
+
+                    public int save(String input) {
+                        return save(input.length());
+                    }
+                }
+                """);
+        var lines = Files.readAllLines(source);
+        var declarations = """
+                [{"kind":"class","symbol":"example.Store","range":[3,14]},\
+                {"kind":"field","symbol":"example.Store.value","range":[5,5]},\
+                {"kind":"method","symbol":"example.Store.save(int)","range":[7,9]},\
+                {"kind":"method","symbol":"example.Store.save(String)","range":[11,13]}]
+                """.strip();
+        var rows = List.of(3, 4, 5, 7, 11).stream().map(line -> "{\"text\":"
+                + JsonString.of("example.Store(Store.java:" + line + "): " + lines.get(line - 1))
+                + ",\"unit\":\"example.Store\",\"content\":" + JsonString.of(lines.get(line - 1))
+                + ",\"origin\":{\"kind\":\"file\",\"location\":" + JsonString.of(source.toString())
+                + ",\"line\":" + line + "}"
+                + (line == 3 ? ",\"declarations\":" + declarations + ",\"source\":{\"location\":"
+                        + JsonString.of(source.toString())
+                        + ",\"lineCount\":14,\"range\":{\"startLine\":3,\"endLine\":3}}" : "")
+                + "}").collect(Collectors.joining(","));
+        var result = run(directory, global, new ResultJist(rows, "", "", 0),
+                List.of("describe", "file", "first/src/Store.java"));
         assertEquals(0, result.status(), result.error());
-        assertEquals(String.join("\n", lines) + "\n", result.output());
+        assertEquals("", result.error());
+        assertEquals("""
+                first/src/Store.java:3-14 of 14: class example.Store
+                3: @Deprecated
+                4: public class Store {
+                first/src/Store.java:5 of 14: field example.Store.value
+                5:     private int value;
+                first/src/Store.java:7-9 of 14: method example.Store.save
+                7:     public int save(int input) {
+                first/src/Store.java:11-13 of 14: method example.Store.save
+                11:     public int save(String input) {
+                """, result.output());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void fileOutlinesKeepNestedOwnersAndDeclarationsSharingALine(boolean global, @TempDir Path directory) throws Exception {
+        var source = directory.resolve("first/Outer.java");
+        Files.createDirectories(source.getParent());
+        var lines = List.of("class Outer {", "    static class Inner {", "        int x, y;", "        Inner() {}", "    }", "}");
+        Files.writeString(source, String.join("\n", lines) + "\n");
+        var declarations = """
+                [{"kind":"class","symbol":"Outer","range":[1,6]},\
+                {"kind":"class","symbol":"Outer.Inner","range":[2,5]},\
+                {"kind":"field","symbol":"Outer.Inner.x","range":[3,3]},\
+                {"kind":"field","symbol":"Outer.Inner.y","range":[3,3]},\
+                {"kind":"method","symbol":"Outer.Inner.new()","range":[4,4]}]
+                """.strip();
+        var rows = IntStream.rangeClosed(1, 4).mapToObj(line -> "{\"text\":" + JsonString.of(lines.get(line - 1))
+                + ",\"unit\":\"Outer\",\"content\":" + JsonString.of(lines.get(line - 1))
+                + ",\"origin\":{\"kind\":\"file\",\"location\":" + JsonString.of(source.toString()) + ",\"line\":" + line + "}"
+                + (line == 1 ? ",\"declarations\":" + declarations + ",\"source\":{\"location\":"
+                        + JsonString.of(source.toString()) + ",\"lineCount\":6,\"range\":{\"startLine\":1,\"endLine\":1}}" : "")
+                + "}").collect(Collectors.joining(","));
+        var result = run(directory, global, new ResultJist(rows, "", "", 0),
+                List.of("describe", "file", "first/Outer.java", "--context=signature"));
+        assertEquals(0, result.status(), result.error());
+        assertEquals("""
+                first/Outer.java:1-6 of 6: class Outer
+                1: class Outer {
+                first/Outer.java:2-5 of 6: class Outer.Inner
+                2:     static class Inner {
+                first/Outer.java:3 of 6: field Outer.Inner.x
+                first/Outer.java:3 of 6: field Outer.Inner.y
+                3:         int x, y;
+                first/Outer.java:4 of 6: method Outer.Inner.new
+                4:         Inner() {}
+                """, result.output());
     }
 
     @ParameterizedTest
@@ -122,9 +216,12 @@ class InsightOutputTest {
                 .collect(Collectors.joining(","));
         var query = command.equals("doc") ? List.of("doc", "example.Root")
                 : List.of("describe", "member", "example.Root.run");
-        var result = run(directory, true, new ResultJist(rows, "", "", 0), query);
-        assertEquals(0, result.status(), result.error());
-        assertEquals("example.Root:  *\n".repeat(4), result.output());
+        for (boolean global : List.of(false, true)) {
+            var literal = "example.Root:  *\n".repeat(4);
+            var result = run(directory, global, new ResultJist(rows, literal, "", 0), query);
+            assertEquals(0, result.status(), result.error());
+            assertEquals(literal, result.output());
+        }
     }
 
     @ParameterizedTest
@@ -206,6 +303,155 @@ class InsightOutputTest {
         assertEquals(1, blocks.getFirst().get("line").asInt());
         assertEquals(IntStream.rangeClosed(1, 12).mapToObj(line -> "row " + line).collect(Collectors.joining("\n")),
                 blocks.getFirst().get("text").asString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void jsonKeepsSelectedDeclarationsSeparateFromExpandedSource(boolean global, @TempDir Path directory) throws Exception {
+        var result = run(directory, global, new ResultJist(sourceDeclarationRows(), "", "", 0),
+                List.of("find", "declarations", "run", "--context=unit", "--format", "json"));
+        assertEquals(0, result.status(), result.error());
+        var groups = Json.parse(result.output()).get("results").asList();
+        assertEquals(1, groups.size(), result.output());
+        var group = groups.getFirst();
+        assertEquals("example.Outer", group.get("unit").asString());
+        var declarations = group.get("declarations").asList();
+        assertEquals(2, declarations.size(), result.output());
+        assertEquals(List.of("example.Outer.Inner.run()", "example.Outer.Inner.run(int)"),
+                declarations.stream().map(value -> value.get("symbol").asString()).toList());
+        for (int index = 0; index < declarations.size(); index++) {
+            var declaration = declarations.get(index);
+            assertEquals("method", declaration.get("kind").asString());
+            assertEquals(4 + index * 4, declaration.get("range").get(0).asInt());
+            assertEquals(6 + index * 4, declaration.get("range").get(1).asInt());
+        }
+        var blocks = group.get("matches").asList();
+        assertEquals(1, blocks.size(), result.output());
+        assertEquals(1, blocks.getFirst().get("line").asInt());
+        assertEquals(IntStream.rangeClosed(1, 12).mapToObj(line -> "row " + line).collect(Collectors.joining("\n")),
+                blocks.getFirst().get("text").asString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void declarationMetadataDoesNotChangeTextOrDeduplication(boolean global, @TempDir Path directory) throws Exception {
+        var expected = IntStream.rangeClosed(1, 12).mapToObj(line -> "decorated row " + line + "\n")
+                .collect(Collectors.joining());
+        var result = run(directory, global, new ResultJist(sourceDeclarationRows(), expected, "", 0),
+                List.of("find", "declarations", "run", "--context=unit"));
+        assertEquals(0, result.status(), result.error());
+        assertEquals(expected, result.output());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void memberDescriptionsIdentifyReusableSelectorsBeforeTheirSource(boolean global, @TempDir Path directory) throws Exception {
+        var result = run(directory, global, new ResultJist(memberDescriptionRows(), "", "", 0),
+                List.of("describe", "member", "example.Outer"));
+        assertEquals(0, result.status(), result.error());
+        assertEquals("""
+                method example.Outer.Inner.new
+                example.Outer(Outer.java:4): /** Construct. */
+                example.Outer(Outer.java:5): public Inner() {}
+                method example.Outer.Inner.run
+                example.Outer(Outer.java:8): /** Run. */
+                example.Outer(Outer.java:9): public void run() {}
+                example.Outer(Outer.java:12): /** Run with input. */
+                example.Outer(Outer.java:13): public void run(String input) {}
+                field example.Outer.Inner.VALUE
+                example.Outer(Outer.java:16): public static int VALUE;
+                """, result.output());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void jsonKeepsFileMetadataWithTheWholeSourceExcerpt(boolean global, @TempDir Path directory) throws Exception {
+        for (int metadataLine : List.of(1, 2)) {
+            var content = "\"content\":\"row " + metadataLine + "\"";
+            var rows = sourceDeclarationRows().replace(content, content + ",\"source\":{\"location\":\"/source/Outer.java\","
+                    + "\"lineCount\":12,\"range\":{\"startLine\":" + metadataLine + ",\"endLine\":" + metadataLine + "}}");
+            var result = run(directory, global, new ResultJist(rows, "", "", 0),
+                    List.of("find", "declarations", "run", "--context=unit", "--format=json"));
+            assertEquals(0, result.status(), result.error());
+            var groups = Json.parse(result.output()).get("results").asList();
+            assertEquals(1, groups.size(), result.output());
+            var group = groups.getFirst();
+            assertEquals("/source/Outer.java", group.get("source").get("location").asString());
+            assertEquals(12, group.get("source").get("lineCount").asInt());
+            assertEquals(2, group.get("declarations").asList().size());
+            var matches = group.get("matches").asList();
+            assertEquals(1, matches.size(), result.output());
+            assertEquals(1, matches.getFirst().get("line").asInt());
+            assertEquals(IntStream.rangeClosed(1, 12).mapToObj(line -> "row " + line).collect(Collectors.joining("\n")),
+                    matches.getFirst().get("text").asString());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void expandedMemberDescriptionsIdentifySelectionWithoutChangingTheUnit(boolean global, @TempDir Path directory) throws Exception {
+        for (var scope : List.of("type", "unit")) {
+            var result = run(directory, global, new ResultJist(sourceDeclarationRows(), "", "", 0),
+                    List.of("describe", "member", "example.Outer.Inner.run", "--context=" + scope));
+            assertEquals(0, result.status(), result.error());
+            var source = IntStream.rangeClosed(1, 12).mapToObj(line -> "decorated row " + line + "\n")
+                    .collect(Collectors.joining());
+            assertEquals("method example.Outer.Inner.run\n" + source, result.output());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void memberSelectorsRetainDistinctResolutionOrigins(boolean global, @TempDir Path directory) throws Exception {
+        var rows = List.of("first", "second").stream()
+                .map(root -> memberDescriptionRows().replace("/source/Outer.java", "/" + root + "/Outer.java"))
+                .collect(Collectors.joining(","));
+        var result = run(directory, global, new ResultJist(rows, "", "", 0),
+                List.of("describe", "member", "example.Outer"));
+        assertEquals(0, result.status(), result.error());
+        for (var label : List.of("method example.Outer.Inner.new", "method example.Outer.Inner.run", "field example.Outer.Inner.VALUE")) {
+            assertEquals(2, result.output().lines().filter(label::equals).count(), result.output());
+        }
+        assertEquals(20, result.output().lines().count(), result.output());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void memberSelectorsRetainPartialResultsAndFailureStatus(boolean global, @TempDir Path directory) throws Exception {
+        var result = run(directory, global, new ResultJist(memberDescriptionRows(), "", "search interrupted", 2),
+                List.of("describe", "member", "example.Outer"));
+        assertEquals(2, result.status());
+        assertTrue(result.error().contains("search interrupted"), result.error());
+        assertTrue(result.output().startsWith("method example.Outer.Inner.new\n"), result.output());
+        assertTrue(result.output().endsWith("example.Outer(Outer.java:16): public static int VALUE;\n"), result.output());
+    }
+
+    private static String memberDescriptionRows() {
+        var lines = List.of(4, 5, 8, 9, 12, 13, 16);
+        var contents = List.of("/** Construct. */", "public Inner() {}", "/** Run. */", "public void run() {}",
+                "/** Run with input. */", "public void run(String input) {}", "public static int VALUE;");
+        var declarations = """
+                [{"kind":"method","symbol":"example.Outer.Inner.new()","range":[5,5]},\
+                {"kind":"method","symbol":"example.Outer.Inner.run()","range":[9,9]},\
+                {"kind":"method","symbol":"example.Outer.Inner.run(String)","range":[13,13]},\
+                {"kind":"field","symbol":"example.Outer.Inner.VALUE","range":[16,16]}]
+                """.strip();
+        return IntStream.range(0, lines.size()).mapToObj(index -> "{\"text\":\"example.Outer(Outer.java:" + lines.get(index)
+                + "): " + contents.get(index) + "\",\"unit\":\"example.Outer\",\"content\":\"" + contents.get(index)
+                + "\",\"origin\":{\"kind\":\"file\",\"location\":\"/source/Outer.java\",\"line\":" + lines.get(index) + "}"
+                + (index == 0 ? ",\"declarations\":" + declarations : "") + "}").collect(Collectors.joining(","));
+    }
+
+    private static String sourceDeclarationRows() {
+        var rows = new ArrayList<String>();
+        for (int line = 1; line <= 12; line++) {
+            rows.add("{\"text\":\"decorated row " + line + "\",\"unit\":\"example.Outer\",\"content\":\"row " + line
+                    + "\",\"origin\":{\"kind\":\"file\",\"location\":\"/source/Outer.java\",\"line\":" + line + "}"
+                    + (line == 1 ? ",\"declarations\":[{\"kind\":\"method\",\"symbol\":\"example.Outer.Inner.run()\",\"range\":[4,6]}]" : "")
+                    + "}");
+        }
+        rows.add(rows.getFirst().replace("run()", "run(int)").replace("[4,6]", "[8,10]"));
+        return String.join(",", rows);
     }
 
     @ParameterizedTest

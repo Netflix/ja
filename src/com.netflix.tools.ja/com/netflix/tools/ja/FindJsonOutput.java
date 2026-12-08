@@ -16,9 +16,12 @@ package com.netflix.tools.ja;
 
 import java.io.PrintStream;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.netflix.tools.json.JsonArray;
 import com.netflix.tools.json.JsonNumber;
@@ -32,8 +35,9 @@ final class FindJsonOutput {
     static void write(PrintStream out, List<JsonValue> rows, int status, List<JsonValue> diagnostics) {
         var groups = new LinkedHashMap<Location, Group>();
         for (var row : rows) {
+            // Source expansions attach file metadata once; the origin identifies every row.
             var location = new Location(row.tryGet("unit").map(JsonValue::asString).orElse(null),
-                    fields(row, "origin", "line"), fields(row, "source", "range"));
+                    fields(row, "origin", "line"), row.tryGet("symbol").isPresent() ? fields(row, "source", "range") : Map.of());
             groups.computeIfAbsent(location, _ -> new Group(row)).add(row);
         }
         var document = new LinkedHashMap<String, JsonValue>();
@@ -79,11 +83,35 @@ final class FindJsonOutput {
         from.tryGet(field).ifPresent(value -> to.put(field, value));
     }
 
+    record Declaration(String kind, String symbol, List<Integer> range) {
+        String selector() {
+            int parameters = kind.equals("method") ? symbol.indexOf('(') : -1;
+            return parameters < 0 ? symbol : symbol.substring(0, parameters);
+        }
+
+        static Declaration parse(JsonValue value) {
+            return new Declaration(value.get("kind").asString(), value.get("symbol").asString(),
+                    value.tryGet("range").map(range -> range.asList().stream().map(JsonValue::asInt).toList()).orElse(List.of()));
+        }
+
+        JsonValue json() {
+            var fields = new LinkedHashMap<String, JsonValue>();
+            fields.put("kind", JsonString.of(kind));
+            fields.put("symbol", JsonString.of(symbol));
+            if (!range.isEmpty()) fields.put("range", JsonArray.of(range.stream().map(JsonNumber::of).toList()));
+            return JsonObject.of(fields);
+        }
+    }
+
     private record Location(String unit, Map<String, String> origin, Map<String, String> source) {}
+
+    private record SourceLine(int line, String text) {}
 
     private static final class Group {
         private final Map<String, JsonValue> header = new LinkedHashMap<>();
         private final List<JsonValue> matches = new ArrayList<>();
+        private final Set<Declaration> declarations = new LinkedHashSet<>();
+        private final Set<SourceLine> sourceLines = new HashSet<>();
         private final StringBuilder block = new StringBuilder();
         private int startLine;
         private int nextLine;
@@ -92,11 +120,13 @@ final class FindJsonOutput {
             copy(row, header, "unit");
             var origin = origin(row);
             if (origin != null) header.put("origin", origin);
-            var source = without(row, "source", "range");
-            if (source != null) header.put("source", source);
         }
 
         void add(JsonValue row) {
+            var sourceInfo = without(row, "source", "range");
+            if (sourceInfo != null) header.putIfAbsent("source", sourceInfo);
+            row.tryGet("declarations").ifPresent(values -> values.asList().stream()
+                    .map(Declaration::parse).forEach(declarations::add));
             int line = row.tryGet("origin").flatMap(origin -> origin.tryGet("line")).map(JsonValue::asInt).orElse(0);
             var match = new LinkedHashMap<String, JsonValue>();
             if (row.tryGet("symbol").isPresent()) {
@@ -110,10 +140,12 @@ final class FindJsonOutput {
                 match.put("caller", row.get("caller"));
                 match.put("callee", row.get("callee"));
             } else if (line > 0 && row.tryGet("content").isPresent()) {
+                var content = row.get("content").asString();
+                if (!sourceLines.add(new SourceLine(line, content))) return;
                 if (line != nextLine) flush();
                 if (startLine == 0) startLine = line;
                 else block.append('\n');
-                block.append(row.get("content").asString());
+                block.append(content);
                 nextLine = line + 1;
                 return;
             } else {
@@ -138,6 +170,7 @@ final class FindJsonOutput {
         JsonValue json() {
             flush();
             var group = new LinkedHashMap<>(header);
+            if (!declarations.isEmpty()) group.put("declarations", JsonArray.of(declarations.stream().map(Declaration::json).toList()));
             group.put("matches", JsonArray.of(matches));
             return JsonObject.of(group);
         }

@@ -38,6 +38,8 @@ import com.netflix.tools.ja.project.ProjectSelection.BuildScope;
 import com.netflix.tools.ja.project.ProjectType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -45,7 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class InsightFailureTest {
     @Test
     void failedOwnerRetainsPartialRowsAndCannotBeMaskedByAnEmptySuccess(@TempDir Path directory) throws Exception {
-        var result = run(directory, new OutcomeJist(2, "error", true, false), "callers", "--external");
+        var result = run(directory, new OutcomeJist(2, "error", true, false), "callers");
 
         assertEquals(2, result.code());
         assertEquals("example.App.clock() -> java.time.Clock.systemUTC()\n", result.output());
@@ -79,7 +81,7 @@ class InsightFailureTest {
 
     @Test
     void absentTargetInOneScopeDoesNotFailSuccessfulSearch(@TempDir Path directory) throws Exception {
-        var result = run(directory, new OutcomeJist(1, "not_found", true, false), "callers", "--external");
+        var result = run(directory, new OutcomeJist(1, "not_found", true, false), "callers");
 
         assertEquals(0, result.code(), result.error());
         assertEquals("", result.error());
@@ -95,7 +97,7 @@ class InsightFailureTest {
 
     @Test
     void failuresBeforeJsonOutputRetainTheirDiagnostics(@TempDir Path directory) throws Exception {
-        var result = run(directory, new OutcomeJist(2, "error", true, true), "callers", "--external");
+        var result = run(directory, new OutcomeJist(2, "error", true, true), "callers");
 
         assertEquals(2, result.code());
         assertTrue(result.error().contains("early failure"), result.error());
@@ -128,6 +130,34 @@ class InsightFailureTest {
         assertTrue(result.error().contains("exitCode does not match provider status"), result.error());
     }
 
+    @ParameterizedTest
+    @CsvSource({"1,not_found,false,1", "1,not_found,true,0", "2,error,true,2"})
+    void emptyDescriptionsValidateTheSubjectWithoutMaskingContextFailures(int lookupStatus, String kind,
+            boolean found, int expected, @TempDir Path directory) throws Exception {
+        var result = run(directory, new DescriptionJist(lookupStatus, kind, found),
+                List.of("describe", "member", "example.Target.work"));
+        assertEquals(expected, result.code(), result.error());
+        assertEquals(found ? "selected declaration\n" : "", result.output());
+        if (expected == 0) assertEquals("", result.error());
+        else assertTrue(result.error().contains("scope failed"), result.error());
+    }
+
+    private record DescriptionJist(int status, String kind, boolean found) implements ToolProvider, OptionChecker {
+        @Override public String name() { return "jist"; }
+        @Override public int isSupportedOption(String option) {
+            return new OutcomeJist(0, "", false, false).isSupportedOption(option);
+        }
+        @Override public int run(PrintWriter out, PrintWriter err, String... args) {
+            var arguments = List.of(args);
+            if (arguments.contains("-l")) {
+                return new OutcomeJist(status, kind, false, false).run(out, err, args);
+            }
+            var rows = found && !arguments.contains("--exclude-path") ? "{\"text\":\"selected declaration\"}" : "";
+            out.println("{\"format\":\"jist\",\"version\":1,\"results\":[" + rows + "],\"exitCode\":0}");
+            return 0;
+        }
+    }
+
     private record RawJist(int status, String output) implements ToolProvider, OptionChecker {
         @Override public String name() { return "jist"; }
         @Override public int isSupportedOption(String option) {
@@ -141,6 +171,13 @@ class InsightFailureTest {
     }
 
     private static Result run(Path directory, ToolProvider jist, String question, String... options) throws Exception {
+        var args = new java.util.ArrayList<>(List.of("find", question));
+        args.addAll(List.of(options));
+        args.add("java.time.Clock.systemUTC");
+        return run(directory, jist, args);
+    }
+
+    private static Result run(Path directory, ToolProvider jist, List<String> args) throws Exception {
         var first = Files.createDirectories(directory.resolve("first"));
         var second = Files.createDirectories(directory.resolve("second"));
         var context = new ProjectContext(
@@ -148,9 +185,6 @@ class InsightFailureTest {
                         new Project(":first", first, List.of(new ProjectScope.Gradle("main", "compile"))),
                         new Project(":second", second, List.of(new ProjectScope.Gradle("main", "compile"))))),
                 new BuildScope());
-        var args = new java.util.ArrayList<>(List.of("find", question));
-        args.addAll(List.of(options));
-        args.add("java.time.Clock.systemUTC");
         var parsed = JaInvocation.parse(directory, args.toArray(String[]::new));
         var invocation = new JaInvocation(
                 parsed.workingDirectory(), parsed.verbose(), parsed.command(), parsed.moduleSourcePath(),
