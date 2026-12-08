@@ -1051,7 +1051,7 @@ class CommandRunnerTest {
                         tool("jist",
                                 (output, arguments) -> {
                                     jistArguments.addAll(arguments);
-                                    output.println("String source");
+                                    output.println("{\"format\":\"jist\",\"version\":1,\"results\":[{\"text\":\"String source\"}],\"exitCode\":0}");
                                     return 0;
                                 }));
         var output = new ByteArrayOutputStream();
@@ -1077,7 +1077,7 @@ class CommandRunnerTest {
         assertEquals(0, result);
         assertEquals("String source\n", output.toString());
         assertEquals(
-                List.of("--module-source-path", "src", "--module", "com.example.app",
+                List.of("--module-source-path", "src", "--module", "com.example.app", "--format", "json",
                         "--kind", "method", "--kind", "field", "--visibility", "all", "--source", "definition", "java.lang.String.isEmpty"),
                 jistArguments);
     }

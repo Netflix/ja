@@ -27,7 +27,9 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -36,6 +38,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.netflix.tools.ja.BuiltinCommand.Execution.LaunchJava;
 import com.netflix.tools.ja.BuiltinCommand.Execution.Materialize;
@@ -60,6 +63,7 @@ import com.netflix.tools.ja.project.ProjectSelection.Origin;
 import com.netflix.tools.ja.project.ProjectSelection.SelectedProjects;
 import com.netflix.tools.ja.project.ProjectTarget;
 import com.netflix.tools.json.Json;
+import com.netflix.tools.json.JsonArray;
 import com.netflix.tools.json.JsonNumber;
 import com.netflix.tools.json.JsonObject;
 import com.netflix.tools.json.JsonParseException;
@@ -419,10 +423,14 @@ public final class CommandRunner {
         boolean listing = commandLine.command() instanceof Command.Find
                 || commandLine.command() instanceof Command.Describe(var request)
                         && (request.subject() == DescribeRequest.Subject.ORIGIN || request.subject() == DescribeRequest.Subject.TYPES);
+        boolean structured = commandLine.command() instanceof Command.Find(var request) && request.format() == FindRequest.Format.JSON;
+        boolean declarations = commandLine.command() instanceof Command.Describe(var request)
+                && (request.subject() == DescribeRequest.Subject.MEMBER || request.fileOutline());
         var rows = results.stream()
                 .flatMap(result -> result.rows().stream())
                 .filter(row -> originTarget.isEmpty()
                         || matchesOriginTarget(row.symbolName(), originTarget.orElseThrow()))
+                .map(row -> structured || declarations ? row : row.withoutDeclarations())
                 .distinct();
         boolean expandedSearch = commandLine.command() instanceof Command.Find(var request) && request.expandsSource();
         if (expandedSearch) {
@@ -436,6 +444,11 @@ public final class CommandRunner {
                     .filter(result -> !result.notFound() || reportAbsent)
                     .map(CommandRunner::insightDiagnostic).toList();
             FindJsonOutput.write(out, rows.map(InsightRow::data).toList(), status, diagnostics);
+            return OptionalInt.of(status);
+        }
+        if (declarations) {
+            printDeclarationDescription(rows.toList(), ((Command.Describe) commandLine.command()).request(),
+                    commandLine.workingDirectory(), out);
             return OptionalInt.of(status);
         }
         var rendered = rows.map(row -> row.render(declarationSearch ? commandLine.workingDirectory() : null));
@@ -464,7 +477,8 @@ public final class CommandRunner {
             var typeDescription = typeDescriptionRequest(commandLine);
             if (typeDescription.isPresent()) {
                 var request = typeDescription.orElseThrow();
-                var selection = runInsightInvocation(target, typeLookupArguments(request), lookup);
+                var selection = validateEmptyDescription(
+                        runInsightInvocation(target, typeLookupArguments(request), lookup), request.target(), lookup);
                 if (selection.status() != 0) {
                     if (commandLine.command() instanceof Doc && selection.notFound()) {
                         return runInsightInvocation(target, insightArguments(commandLine), search);
@@ -501,6 +515,9 @@ public final class CommandRunner {
                 arguments = insightArguments(commandLine);
             }
             var result = runInsightInvocation(target, arguments, search);
+            if (commandLine.command() instanceof Command.Describe(var request) && request.subject().supportsSource()) {
+                result = validateEmptyDescription(result, arguments.getLast(), lookup);
+            }
             return new InsightResult(target, result.status(), result.rows(), lookupDiagnostics + result.error(), result.notFound());
         } catch (Exception e) {
             int status = e instanceof ToolExecutionException failure ? failure.exitCode() : 2;
@@ -525,6 +542,17 @@ public final class CommandRunner {
             int status = invocation.run(jsonArguments, out, err);
             return insightResult(target, status, output.toString(StandardCharsets.UTF_8), errors.toString(StandardCharsets.UTF_8));
         }
+    }
+
+    private static InsightResult validateEmptyDescription(InsightResult result, String subject,
+            InsightInvocation lookup) throws IOException {
+        if (result.status() != 0 || !result.rows().isEmpty()) return result;
+        // A filtered member list can be empty even when its owning type exists.
+        var selection = runInsightInvocation(result.target(),
+                List.of("-l", "--source", "none", "--visibility", "all", subject), lookup);
+        var diagnostics = Stream.of(result.error(), selection.error())
+                .filter(error -> !error.isBlank()).distinct().collect(Collectors.joining("\n"));
+        return new InsightResult(result.target(), selection.status(), result.rows(), diagnostics, selection.notFound());
     }
 
     private static Optional<DescribeRequest> typeDescriptionRequest(JaInvocation commandLine) {
@@ -584,7 +612,9 @@ public final class CommandRunner {
                                         source.get("lineCount").asInt(),
                                         range.get("startLine").asInt(),
                                         range.get("endLine").asInt());
-                            }), insightMetadata(result)))
+                            }), insightMetadata(result), result.tryGet("declarations")
+                                    .map(value -> value.asList().stream().map(FindJsonOutput.Declaration::parse).toList())
+                                    .orElse(List.of())))
                     .toList();
             int reportedStatus = document.tryGet("exitCode").map(value -> value.asInt()).orElse(status);
             if (reportedStatus != status) {
@@ -710,6 +740,52 @@ public final class CommandRunner {
                 + (diagnostic.isEmpty() ? "query failed with status " + result.status() : diagnostic));
     }
 
+    private static void printDeclarationDescription(List<InsightRow> rows, DescribeRequest request,
+            Path workingDirectory, PrintStream out) {
+        var declarations = new LinkedHashMap<InsightDefinition, Set<FindJsonOutput.Declaration>>();
+        var sources = new HashMap<InsightDefinition, InsightSource>();
+        for (var row : rows) {
+            var definition = InsightDefinition.of(row);
+            declarations.computeIfAbsent(definition, _ -> new LinkedHashSet<>()).addAll(row.declarations());
+            row.source().ifPresent(source -> sources.putIfAbsent(definition, source));
+        }
+        boolean expanded = request.sourceScope().filter(scope -> scope.equals("type") || scope.equals("unit")).isPresent();
+        var previous = new HashMap<InsightDefinition, List<String>>();
+        rows.stream().map(InsightRow::withoutDeclarations).distinct().sorted(InsightRow.sourceOrder()).forEach(row -> {
+            var definition = InsightDefinition.of(row);
+            var selected = declarations.get(definition);
+            var line = row.origin().map(InsightOrigin::line).orElse(null);
+            int end = expanded || line == null ? Integer.MAX_VALUE : selected.stream()
+                    .filter(declaration -> declaration.range().size() == 2 && declaration.range().getLast() >= line)
+                    .filter(declaration -> !request.fileOutline() || declaration.range().getFirst() <= line)
+                    .mapToInt(declaration -> declaration.range().getLast()).min().orElse(-1);
+            var labels = selected.stream()
+                    .filter(declaration -> end == Integer.MAX_VALUE
+                            || declaration.range().size() == 2 && declaration.range().getLast() == end
+                                    && (!request.fileOutline() || declaration.range().getFirst() <= line))
+                    .map(declaration -> {
+                        var label = declaration.kind() + " " + declaration.selector();
+                        var source = sources.get(definition);
+                        return request.fileOutline() && source != null && declaration.range().size() == 2
+                                ? new InsightSource(source.location(), source.lineCount(), declaration.range().getFirst(),
+                                        declaration.range().getLast()).render(workingDirectory)
+                                        .map(location -> location + ": " + label).orElse(label)
+                                : label;
+                    }).distinct().toList();
+            if (!labels.isEmpty() && !labels.equals(previous.put(definition, labels))) labels.forEach(out::println);
+            out.println(request.fileOutline() && line != null && row.metadata().containsKey("content")
+                    ? line + ": " + row.metadata().get("content") : row.text());
+        });
+    }
+
+    private record InsightDefinition(String unit, InsightOrigin origin) {
+        static InsightDefinition of(InsightRow row) {
+            return new InsightDefinition(row.metadata().get("unit"), row.origin().map(origin -> new InsightOrigin(
+                    origin.kind(), origin.system(), origin.module(), origin.version(), origin.location(), origin.classLocation(), null))
+                    .orElse(null));
+        }
+    }
+
     private record InsightResult(ProjectTarget target, int status, List<InsightRow> rows, String error, boolean notFound) {
         InsightResult(ProjectTarget target, int status, List<InsightRow> rows, String error) {
             this(target, status, rows, error, false);
@@ -721,12 +797,18 @@ public final class CommandRunner {
     }
 
     private record InsightRow(String text, Optional<String> symbol, Optional<InsightOrigin> origin, Optional<InsightSource> source,
-            Map<String, String> metadata) {
+            Map<String, String> metadata, List<FindJsonOutput.Declaration> declarations) {
+        InsightRow withoutDeclarations() {
+            return declarations.isEmpty() ? this : new InsightRow(text, symbol, origin, source, metadata, List.of());
+        }
+
         JsonValue data() {
             var row = new LinkedHashMap<String, JsonValue>();
             row.put("text", JsonString.of(text));
             symbol.ifPresent(value -> row.put("symbol", JsonString.of(value)));
             metadata.forEach((field, value) -> row.put(field, JsonString.of(value)));
+            if (!declarations.isEmpty()) row.put("declarations", JsonArray.of(declarations.stream()
+                    .map(FindJsonOutput.Declaration::json).toList()));
             origin.ifPresent(value -> {
                 var fields = new LinkedHashMap<String, JsonValue>();
                 fields.put("kind", JsonString.of(value.kind()));
@@ -856,21 +938,23 @@ public final class CommandRunner {
             PrintStream out,
             PrintStream err)
             throws IOException {
+        InsightInvocation insight = (arguments, selectedOut, selectedErr) -> toolRunner.run(
+                toolInvocation(commandLine, "jist", arguments), resolutionArguments,
+                resolved, in, selectedOut, selectedErr);
         var typeDescription = typeDescriptionRequest(commandLine);
         if (typeDescription.isPresent()) {
             var request = typeDescription.orElseThrow();
-            var selection = runInsightInvocation(null, typeLookupArguments(request),
-                    (arguments, selectedOut, selectedErr) -> toolRunner.run(
-                            toolInvocation(commandLine, "jist", arguments), resolutionArguments,
-                            resolved, in, selectedOut, selectedErr));
+            var selection = validateEmptyDescription(
+                    runInsightInvocation(null, typeLookupArguments(request), insight), request.target(), insight);
             if (!(commandLine.command() instanceof Doc && selection.notFound())) {
                 if (!selection.error().isBlank()) err.println(selection.error().stripTrailing());
                 if (selection.status() != 0) return selection.status();
                 int status = 0;
                 for (var arguments : typeDescriptionArguments(commandLine, request, selection)) {
-                    int result = toolRunner.run(toolInvocation(commandLine, "jist", arguments), resolutionArguments,
-                            resolved, in, out, err);
-                    if (status == 0 && result != 0) status = result;
+                    var result = runInsightInvocation(null, arguments, insight);
+                    if (!result.error().isBlank()) err.println(result.error().stripTrailing());
+                    result.rows().stream().map(InsightRow::text).forEach(out::println);
+                    if (status == 0 && result.status() != 0) status = result.status();
                 }
                 return status;
             }
@@ -894,24 +978,31 @@ public final class CommandRunner {
         }
         if (commandLine.command() instanceof Command.Describe(var request)) {
             var arguments = request.arguments(commandLine.workingDirectory());
-            if (request.subject() != DescribeRequest.Subject.ORIGIN) {
-                return toolRunner.run(toolInvocation(commandLine, "jist", arguments), resolutionArguments, resolved, in, out, err);
+            if (request.subject() == DescribeRequest.Subject.TYPES) {
+                return insight.run(arguments, out, err);
             }
-            var result = runInsightInvocation(null, arguments,
-                    (selected, selectedOut, selectedErr) -> toolRunner.run(
-                            toolInvocation(commandLine, "jist", selected), resolutionArguments, resolved, in, selectedOut, selectedErr));
+            var result = runInsightInvocation(null, arguments, insight);
+            if (request.subject().supportsSource()) {
+                result = validateEmptyDescription(result, arguments.getLast(), insight);
+            }
             if (!result.error().isBlank()) err.println(result.error().stripTrailing());
-            result.rows().stream().filter(row -> matchesOriginTarget(row.symbolName(), request.target())).distinct()
-                    .map(InsightRow::text).sorted().forEach(out::println);
+            var rows = result.rows().stream();
+            if (request.subject() == DescribeRequest.Subject.ORIGIN) {
+                rows = rows.filter(row -> matchesOriginTarget(row.symbolName(), request.target())).distinct()
+                        .sorted(Comparator.comparing(InsightRow::text));
+            }
+            if (request.subject() == DescribeRequest.Subject.MEMBER || request.fileOutline()) {
+                printDeclarationDescription(rows.toList(), request, commandLine.workingDirectory(), out);
+            } else {
+                rows.map(InsightRow::text).forEach(out::println);
+            }
             return result.status();
         }
         if (commandLine.command() instanceof Command.Find(var request)) {
             var arguments = request.arguments();
             var diagnostics = new ArrayList<JsonValue>();
             if (request.question() == FindRequest.Question.IMPL) {
-                var selection = runInsightInvocation(null, arguments,
-                        (selected, selectedOut, selectedErr) -> toolRunner.run(
-                                toolInvocation(commandLine, "jist", selected), resolutionArguments, resolved, in, selectedOut, selectedErr));
+                var selection = runInsightInvocation(null, arguments, insight);
                 if (!selection.error().isBlank()) err.println(selection.error().stripTrailing());
                 if (selection.status() != 0 || !selection.error().isBlank()) diagnostics.add(insightDiagnostic(selection));
                 if (selection.status() != 0) {
@@ -924,9 +1015,7 @@ public final class CommandRunner {
             }
             var sourceArguments = InsightSearchCoordinator.arguments(request.search(), arguments);
             if (request.format() == FindRequest.Format.JSON) {
-                var result = runInsightInvocation(null, sourceArguments,
-                        (selected, selectedOut, selectedErr) -> toolRunner.run(
-                                toolInvocation(commandLine, "jist", selected), resolutionArguments, resolved, in, selectedOut, selectedErr));
+                var result = runInsightInvocation(null, sourceArguments, insight);
                 if (!result.error().isBlank()) err.println(result.error().stripTrailing());
                 if (result.status() != 0 || !result.error().isBlank()) diagnostics.add(insightDiagnostic(result));
                 FindJsonOutput.write(out, result.rows().stream().distinct().map(InsightRow::data).toList(), result.status(), diagnostics);

@@ -230,7 +230,7 @@ class BuildToolTest {
                 Optional.empty(), Set.of("class-path", "source-path"), List.of());
         fixture.additionalTools = List.of(provider("jdocserver", (_, _) -> 0));
         assertEquals(0, fixture.run("-p", "example:app/test", "describe", "type", "example.Example", "--source", "unit"));
-        assertEquals(List.of("--class-path", "dependencies", "--source-path", "sources",
+        assertEquals(List.of("--class-path", "dependencies", "--source-path", "sources", "--format", "json",
                 "--kind", "type", "--kind", "method", "--kind", "field", "--source", "unit", "example.Example"),
                 fixture.received);
         assertEquals("test", value(fixture.resolution(), "--scope"));
@@ -274,12 +274,13 @@ class BuildToolTest {
                     assertTrue(fixture.resolution().contains("--lenient"), query.toString());
                 }
                 if (query.getFirst().equals("find")) {
-                    assertEquals(List.of("--exclude-application-classes", "--exclude-system-modules"), fixture.received.subList(4, 6));
+                    assertEquals("--exclude-system-modules", fixture.received.get(4));
                 }
                 if (query.get(1).equals("impl")) {
                     assertEquals(2, fixture.toolQueries.size());
                     assertEquals(fixture.received.subList(0, 4), fixture.toolQueries.getFirst().subList(0, 4));
-                    assertEquals(query.getLast().equals("example.Example") ? "--subtypes" : "--overrides", fixture.received.get(6));
+                    assertEquals(List.of("--visibility", "all",
+                            query.getLast().equals("example.Example") ? "--subtypes" : "--overrides"), fixture.received.subList(5, 8));
                     assertEquals(1, fixture.queries.stream().filter(argumentsForJig -> argumentsForJig.contains("--resolve-options")).count());
                 }
             }
@@ -304,7 +305,7 @@ class BuildToolTest {
                 assertEquals(type, query.getFirst(), query.toString());
                 assertEquals("--verbose", query.get(1), query.toString());
             }
-            assertEquals(List.of("--class-path", "dependencies", "--source-path", "sources",
+            assertEquals(List.of("--class-path", "dependencies", "--source-path", "sources", "--format", "json",
                     "--kind", "method", "--kind", "field", "--visibility", "all", "--source", "definition", "java.lang.String.isEmpty"),
                     fixture.received);
         }
@@ -403,6 +404,9 @@ class BuildToolTest {
                             : "class example.Example");
                 } else {
                     received.addAll(args);
+                    if (definition.provider().equals("jist") && args.contains("--format")) {
+                        out.println("{\"format\":\"jist\",\"version\":1,\"results\":[{\"text\":\"selected declaration\"}],\"exitCode\":0}");
+                    }
                 }
                 return 0;
             }));

@@ -87,6 +87,8 @@ class JaToolTest {
         assertFalse(help.output().contains("--source"), help.output());
         assertTrue(help.output().contains("selected declaration"), help.output());
         assertTrue(help.output().contains("without --context: doc"), help.output());
+        assertTrue(help.output().contains("TYPE.new"), help.output());
+        assertTrue(help.output().contains("constructor"), help.output());
     }
 
     @Test

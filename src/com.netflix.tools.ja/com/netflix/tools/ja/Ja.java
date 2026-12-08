@@ -426,16 +426,16 @@ public final class Ja {
                         subjectLine.option(JaOptions.describeSource(subject));
                     }
                     commandLine.command(subject.command(), subject.description(),
-                            subjectLine.operand("SUBJECT", subject.description(), Cardinality.EXACTLY_ONE).build());
+                            subjectLine.operand("SUBJECT", subject == DescribeRequest.Subject.MEMBER
+                                    ? "TYPE lists members; TYPE.member selects a method or field; TYPE.new selects constructors"
+                                    : subject.description(), Cardinality.EXACTLY_ONE).build());
                 }
                 yield commandLine.build();
             }
             case FIND -> {
                 for (var question : FindRequest.Question.values()) {
                     var questionLine = CommandLine.builder()
-                            .options(question == FindRequest.Question.DECLARATIONS
-                                    ? JaOptions.declarationFindOptions()
-                                    : JaOptions.findOptions())
+                            .options(JaOptions.findOptions(question))
                             .option(JaOptions.findSource(question))
                             .option(JaOptions.findFormat())
                             .option(JaOptions.help());

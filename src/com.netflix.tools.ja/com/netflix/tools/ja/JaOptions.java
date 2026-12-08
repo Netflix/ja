@@ -14,6 +14,7 @@
 
 package com.netflix.tools.ja;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import com.netflix.tools.cli.CommandLine.ToolOption;
@@ -45,7 +46,9 @@ final class JaOptions {
     static ToolOption describeSource(DescribeRequest.Subject subject) {
         return sourceOption(SourceOption.SCOPES,
                 "Read the selected declaration (definition); type or unit expands context; default without --context: "
-                        + subject.defaultSourceScope() + ". Other scopes: none, body, signature, doc, symbol");
+                        + (subject == DescribeRequest.Subject.FILE ? "signature outline with declaration ranges and file length"
+                                : subject.defaultSourceScope())
+                        + ". Other scopes: none, body, signature, doc, symbol");
     }
 
     static ToolOption findFormat() {
@@ -101,25 +104,24 @@ final class JaOptions {
                 addExports());
     }
 
-    static Group findOptions() {
-        return group(
-                ToolOption.flag("--external", "Also search external code"),
-                ToolOption.flag("--all", "Also search external code and system modules"));
-    }
-
-    static Group declarationFindOptions() {
-        return group(
-                ToolOption.flag("--external", "Also search external code"),
-                ToolOption.flag("--all", "Also search external code and system modules"),
-                ToolOption.option("--regexp", "EXPRESSION", "Search declaration simple names by Java regular expression; repeatable", "-e"),
-                ToolOption.flag("--ignore-case", "Ignore case when matching declaration names", "-i"),
-                ToolOption.builder("--kind")
-                        .argument("KIND")
-                        .choices("module", "package", "type", "class", "interface", "enum", "record",
-                                "annotation", "method", "field")
-                        .description(
-                                "Include module, package, type, class, interface, enum, record, annotation, method, or field declarations")
-                        .build());
+    static Group findOptions(FindRequest.Question question) {
+        var options = new ArrayList<>(List.of(
+                ToolOption.flag("--project-only", "Search only project code; the default also searches dependencies"),
+                ToolOption.flag("--all", "Also search JDK code")));
+        if (question == FindRequest.Question.DECLARATIONS) {
+            options.add(ToolOption.option("--regexp", "EXPRESSION", "Search declaration simple names by Java regular expression; repeatable", "-e"));
+            options.add(ToolOption.flag("--ignore-case", "Ignore case when matching declaration names", "-i"));
+        }
+        if (question.acceptsKinds()) {
+            options.add(ToolOption.builder("--kind")
+                    .argument("KIND")
+                    .choices(FindRequest.DECLARATION_KINDS.toArray(String[]::new))
+                    .description(question == FindRequest.Question.USAGES
+                            ? "Include references within declarations of this kind; repeatable"
+                            : "Include module, package, type, class, interface, enum, record, annotation, method, or field declarations; repeatable")
+                    .build());
+        }
+        return group(options.toArray(ToolOption[]::new));
     }
 
     static Group testOptions() {
