@@ -7,7 +7,7 @@ Java developers have long been exceptionally well served by IDEs. Formatting sou
 
 `ja` is a terminal development environment for Java, bringing those capabilities to the command line through small, composable tools. The goal is to make common Java development tasks as accessible to terminal users and coding agents as they are to someone working in an IDE.
 
-It works with module, Maven, and Gradle projects. The working directory selects the build and provides a useful focus; Java insight commands search across the applicable project contexts and can be restricted with `-p`. Relationship searches inspect project source by default, add external application code with `--external`, and include system modules with `--all`. When selected project contexts use distinct system images, system results use module-qualified stack-trace form to preserve their versions. Global insight searches preserve available partial results, report failed project contexts on standard error, and exit nonzero if any context encounters a query or search error. A target absent from one context does not fail a search that succeeds in another; an all-absent declaration search is a successful empty result. Each tool gets the sources, dependencies, and Java options it needs automatically. That includes standard JDK tools such as `javac`, `jdeps`, `jlink`, and `jshell`.
+It works with module, Maven, and Gradle projects. The working directory selects the build and provides a useful focus; Java insight commands search across the applicable project contexts and can be restricted with `-p`. Insight searches inspect project code and dependencies by default. Use `--project-only` to limit matches to the selected project contexts, or `--all` to also search JDK code. These options restrict search results, not the dependencies or JDK available for resolution. When selected project contexts use distinct system images, system results use module-qualified stack-trace form to preserve their versions. Global insight searches preserve available partial results, report failed project contexts on standard error, and exit nonzero if any context encounters a query or search error. A target absent from one context does not fail a search that succeeds in another; an all-absent declaration search is a successful empty result. Each tool gets the sources, dependencies, and Java options it needs automatically. That includes standard JDK tools such as `javac`, `jdeps`, `jlink`, and `jshell`.
 
 For module projects, the environment also supports building, testing, and distributing applications directly from `module-info.java`. A simple program can grow into one module with dependencies, then multiple modules, without introducing a separate build configuration.
 
@@ -74,6 +74,16 @@ $ cowsay 'Holy cow, Java modules!'
 
 ## Explore Java code
 
+Outline a local source file before choosing what to read:
+
+```sh
+ja describe file src/main/java/example/Store.java
+```
+
+The default outline keeps annotations and signatures, adding copyable Java names, inclusive declaration ranges, and the file's total line count. A result such as `src/main/java/example/Store.java:9-11 of 16: method example.Store.save` identifies a three-line implementation: use a file-read tool with `offset=9`, `limit=3`, or run `ja describe member example.Store.save --context`.
+
+For dependencies, `ja describe member <type> --context=signature` outlines the available members without bodies or Javadoc. If you already know the member, ask for it directly. Attached source inside JARs is available through the same member commands, without locating or extracting archives.
+
 `ja describe` separates the symbol you select from how much source you read. A member's default view is its signature and Javadoc. Add `--context` to read that declaration's implementation, keeping the same member selected when more context is needed:
 
 ```sh
@@ -82,6 +92,8 @@ ja describe member example.Store.save --context
 ja describe member example.Store.save --context=type
 ja describe member example.Store.save --context=unit
 ```
+
+Use `ja describe member <type>` to list constructors, methods, and fields, including private members, and `<type>.new` to select constructors. When source is available, member descriptions include copyable selectors with their full declaring type, including nested owners, alongside the original source locations. Overloads share a selector and retain their individual source signatures. A named subject that cannot be found reports an error; a real type with no matching members can have an empty list.
 
 This works for project code and attached dependency sources. Bare `--context` (`-c`) selects `definition`, including the selected declaration's Javadoc and implementation. `type` expands to the outermost enclosing type; `unit` includes imports and sibling top-level types. Explicit scopes accept either `--context=scope` or `--context scope`.
 
@@ -93,7 +105,10 @@ Add `--context` directly to a `find` query to read its matches without a separat
 ja find impl example.Store.save --context
 ja find declarations -e '^save$' --kind method --context
 ja find callers example.Store.save --context
+ja find usages example.Marker --kind method --context=signature
 ```
+
+For usages, `--kind` filters the containing declaration, not the referenced type or member; repeat it to include multiple kinds. Annotation occurrences are ordinary type usages, as are references in signatures, parameters, and bodies. `--context=signature` shows the containing declaration's header; `--context=doc` adds its Javadoc.
 
 Declaration and hierarchy searches expand each matching declaration; reference and call searches expand the declaration containing each reference or call. Use `--context=type` or `--context=unit` for more context. Without `--context`, search output is unchanged. Each command's help lists its supported scopes.
 
@@ -106,7 +121,7 @@ ja find impl example.Store.save --context --format json
 ja find callers example.Store.save --format json
 ```
 
-JSON groups matches by compilation unit and resolution origin, keeping distinct definitions separate while removing duplicates across project contexts. Identical source and class locations are emitted once. Declaration matches include `symbol`, `kind`, and available source `range` coordinates; call matches include `caller`, `callee`, and available `line` coordinates. Consecutive source lines become a single `text` block with its starting `line`. Source locations and file line counts are included when available. The version 1 `ja.find` envelope ends with `exitCode` and `diagnostics`, retaining partial results if a context fails. Diagnostics remain available on standard error too. Text remains the default; format does not change the search or requested context.
+JSON groups matches by compilation unit and resolution origin, keeping distinct definitions separate while removing duplicates across project contexts. Identical source and class locations are emitted once. Declaration matches include `symbol`, `kind`, and available source `range` coordinates; call matches include `caller`, `callee`, and available `line` coordinates. Consecutive source lines become a single `text` block with its starting `line`. Expanded declaration and hierarchy results also include a group-level `declarations` array with each selected declaration's `symbol`, `kind`, and available `[startLine, endLine]` range. This preserves nested owners and overloads separately from the compilation `unit`; type or unit expansion can return shared source once without losing the selected identities. Source locations and file line counts are included when available. The version 1 `ja.find` envelope ends with `exitCode` and `diagnostics`, retaining partial results if a context fails. Diagnostics remain available on standard error too. Text remains the default; format does not change the search or requested context.
 
 ## Quick start
 
