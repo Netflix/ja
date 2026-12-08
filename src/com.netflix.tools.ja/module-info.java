@@ -22,7 +22,7 @@ module com.netflix.tools.ja {
             com.netflix.tools.ja.test;
 
     requires com.netflix.tools.cli;
-    requires com.netflix.tools.jig; // @0.21.11
+    requires com.netflix.tools.jig; // @0.21.12
     requires com.netflix.tools.json;
     requires com.netflix.tools.launcher;
     requires java.compiler;
@@ -30,7 +30,7 @@ module com.netflix.tools.ja {
     requires jdk.compiler;
     requires jdk.zipfs;
     requires static com.netflix.tools.jfmt; // @0.9.0
-    requires static com.netflix.tools.jist; // @0.6.25
+    requires static com.netflix.tools.jist; // @0.6.26
     requires static com.netflix.tools.jdocserver; // @0.4.5
 
     uses java.util.spi.ToolProvider;
