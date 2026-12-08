@@ -1,4 +1,4 @@
-com.netflix.tools.jig@0.21.12=module:sha256:3876b9fc6bd2baee202d5fe07610a1562763623fd045b756d2e2c07bb7ea08d2
+com.netflix.tools.jig@0.21.13=module:sha256:cb036b738684e46fa10c93becb8a196180420b06b25bb05a166e1bf6014412b2
 com.netflix.tools.json=module:sha256:61fb825676e83323561056109efb33ffe66a00eb8fc7a1dde45c848cc286ba03
 org.apiguardian.api@1.1.2=module:sha256:8fe700256df67fb279c0734898bf7c25c199ef407ae18b918947b38dfdf0af2a
 org.jspecify=module:sha256:db02318646febd4e03fc69910df454696d58b2be88e7232a0262c3fe0141bd03

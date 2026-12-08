@@ -1,5 +1,5 @@
 com.netflix.tools.jdocserver@0.4.5=module:sha256:6e154f10b17f415d5ca954bc4969e2bb7f7733edd42603e9f003699824fb378c
 com.netflix.tools.jfmt@0.9.0=module:sha256:fed5bde7d44302f873c6be9cf9c9628740479a1591592bd405bdacc908d4c45f
-com.netflix.tools.jig@0.21.12=module:sha256:3876b9fc6bd2baee202d5fe07610a1562763623fd045b756d2e2c07bb7ea08d2
+com.netflix.tools.jig@0.21.13=module:sha256:cb036b738684e46fa10c93becb8a196180420b06b25bb05a166e1bf6014412b2
 com.netflix.tools.jist@0.6.26=module:sha256:81b99ad374b64f348867769b1936cb23e44ba6927dec3636f00c191bcedfc958
 com.netflix.tools.json=module:sha256:61fb825676e83323561056109efb33ffe66a00eb8fc7a1dde45c848cc286ba03
