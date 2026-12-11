@@ -22,22 +22,9 @@ import java.util.regex.Pattern;
 
 /** A question about code related to a subject in the selected context. */
 public record FindRequest(Question question, String target, Search search, List<String> kinds,
-        List<String> expressions, boolean ignoreCase, Optional<String> sourceScope, Format format) {
+        List<String> expressions, boolean ignoreCase, Optional<String> sourceScope, InsightFormat format) {
     static final List<String> DECLARATION_KINDS = List.of(
             "module", "package", "type", "class", "interface", "enum", "record", "annotation", "method", "field");
-
-    public enum Format {
-        TEXT,
-        JSON;
-
-        static Format parse(String value) {
-            return switch (value) {
-                case "text" -> TEXT;
-                case "json" -> JSON;
-                default -> throw new IllegalArgumentException("--format expects text or json");
-            };
-        }
-    }
 
     public enum Search {
         PROJECT,
@@ -114,7 +101,7 @@ public record FindRequest(Question question, String target, Search search, List<
 
     public FindRequest(Question question, String target, Search search, List<String> kinds,
             List<String> expressions, boolean ignoreCase, Optional<String> sourceScope) {
-        this(question, target, search, kinds, expressions, ignoreCase, sourceScope, Format.TEXT);
+        this(question, target, search, kinds, expressions, ignoreCase, sourceScope, InsightFormat.TEXT);
     }
 
     public FindRequest {
@@ -149,7 +136,7 @@ public record FindRequest(Question question, String target, Search search, List<
         boolean ignoreCase = false;
         String target = null;
         String sourceScope = null;
-        var format = Format.TEXT;
+        var format = InsightFormat.TEXT;
         for (int index = 1; index < arguments.size(); index++) {
             String argument = arguments.get(index);
             var source = SourceOption.parse(arguments, index, sourceScope);
@@ -158,9 +145,9 @@ public record FindRequest(Question question, String target, Search search, List<
                 index = source.lastIndex();
             } else if (argument.equals("--format")) {
                 if (++index >= arguments.size()) throw usage();
-                format = Format.parse(arguments.get(index));
+                format = InsightFormat.parse(arguments.get(index));
             } else if (argument.startsWith("--format=")) {
-                format = Format.parse(argument.substring("--format=".length()));
+                format = InsightFormat.parse(argument.substring("--format=".length()));
             } else if (argument.equals("--project-only") || argument.equals("--all")) {
                 var selected = argument.equals("--project-only") ? Search.PROJECT : Search.ALL;
                 if (search != Search.APPLICATION) {

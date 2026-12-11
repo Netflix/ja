@@ -51,7 +51,7 @@ final class JaOptions {
                         + ". Other scopes: none, body, signature, doc, symbol");
     }
 
-    static ToolOption findFormat() {
+    static ToolOption insightFormat() {
         return ToolOption.builder("--format").argument("FORMAT").choices("text", "json")
                 .description("Output format: text (default) or compact JSON").build();
     }

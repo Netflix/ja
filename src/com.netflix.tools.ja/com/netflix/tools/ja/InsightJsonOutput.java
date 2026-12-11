@@ -29,10 +29,10 @@ import com.netflix.tools.json.JsonObject;
 import com.netflix.tools.json.JsonString;
 import com.netflix.tools.json.JsonValue;
 
-final class FindJsonOutput {
-    private FindJsonOutput() {}
+final class InsightJsonOutput {
+    private InsightJsonOutput() {}
 
-    static void write(PrintStream out, List<JsonValue> rows, int status, List<JsonValue> diagnostics) {
+    static void write(PrintStream out, String format, List<JsonValue> rows, int status, List<JsonValue> diagnostics) {
         var groups = new LinkedHashMap<Location, Group>();
         for (var row : rows) {
             // Source expansions attach file metadata once; the origin identifies every row.
@@ -41,7 +41,7 @@ final class FindJsonOutput {
             groups.computeIfAbsent(location, _ -> new Group(row)).add(row);
         }
         var document = new LinkedHashMap<String, JsonValue>();
-        document.put("format", JsonString.of("ja.find"));
+        document.put("format", JsonString.of(format));
         document.put("version", JsonNumber.of(1));
         document.put("results", JsonArray.of(groups.values().stream().map(Group::json).toList()));
         document.put("exitCode", JsonNumber.of(status));

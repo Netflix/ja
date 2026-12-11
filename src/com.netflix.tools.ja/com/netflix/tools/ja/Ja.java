@@ -421,7 +421,7 @@ public final class Ja {
                                .build();
             case DESCRIBE -> {
                 for (var subject : DescribeRequest.Subject.values()) {
-                    var subjectLine = CommandLine.builder().option(JaOptions.help());
+                    var subjectLine = CommandLine.builder().option(JaOptions.help()).option(JaOptions.insightFormat());
                     if (subject.supportsSource()) {
                         subjectLine.option(JaOptions.describeSource(subject));
                     }
@@ -437,7 +437,7 @@ public final class Ja {
                     var questionLine = CommandLine.builder()
                             .options(JaOptions.findOptions(question))
                             .option(JaOptions.findSource(question))
-                            .option(JaOptions.findFormat())
+                            .option(JaOptions.insightFormat())
                             .option(JaOptions.help());
                     commandLine.command(question.command(), question.description(),
                             questionLine.operand(

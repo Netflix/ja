@@ -497,6 +497,48 @@ class CodeInsightTest {
     }
 
     @Test
+    void describeFormatOptionsAreParsedAndCompleted() throws Exception {
+        for (var subject : List.of("module", "type", "member", "file", "types", "origin")) {
+            for (var format : List.of("json", "text")) {
+                for (var options : List.of(List.of("--format", format), List.of("--format=" + format))) {
+                    for (boolean before : List.of(false, true)) {
+                        var arguments = new ArrayList<>(List.of("describe", subject));
+                        if (before) arguments.addAll(options);
+                        arguments.add("example.Store");
+                        if (!before) arguments.addAll(options);
+                        var parsed = JaInvocation.parse(Path.of(""), arguments.toArray(String[]::new));
+                        var request = assertInstanceOf(Command.Describe.class, parsed.command()).request();
+                        assertEquals("example.Store", request.target());
+                        assertEquals(format.toUpperCase(java.util.Locale.ROOT), request.format().name());
+                    }
+                }
+            }
+            assertEquals(List.of("json", "text"), complete(List.of("describe", subject, "--format"), ""));
+            var completion = new CompletionRequest(new ToolInvocation(List.of("describe", subject)), "--format=j");
+            assertEquals(List.of("--format=json"), Ja.complete(completion, ToolRuntime.of()).stream().map(Completion::value).toList());
+            for (var arguments : List.of(List.of("describe", subject, "--format", "yaml", "example.Store"),
+                    List.of("describe", subject, "--format"))) {
+                assertThrows(IllegalArgumentException.class, () -> JaInvocation.parse(Path.of(""), arguments.toArray(String[]::new)));
+            }
+        }
+    }
+
+    @Test
+    void describeTargetsAreCompletedAfterFormatOptions(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("module-info.java"), "module example.app {}");
+        Files.writeString(directory.resolve("module-info.hash"), "");
+        for (var subject : List.of("module", "type", "member", "types", "origin")) {
+            for (var options : List.of(List.of("--format", "json"), List.of("--format=json"))) {
+                var arguments = new ArrayList<>(List.of("describe", subject));
+                arguments.addAll(options);
+                var request = new CompletionRequest(new ToolInvocation(directory, arguments), "java.lang.Str");
+                assertEquals(List.of("java.lang.String"), Ja.complete(request, ToolRuntime.of(new Probe("jig"), new Probe("jist")))
+                        .stream().map(Completion::value).toList());
+            }
+        }
+    }
+
+    @Test
     void findSearchBoundariesAreExplicitAndComplete() throws Exception {
         for (var question : List.of("declarations", "usages", "callers", "callees", "impl", "supertypes")) {
             for (var option : List.of("", "--project-only", "--all")) {
