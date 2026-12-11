@@ -135,16 +135,32 @@ class InsightOutputTest {
         assertEquals(0, result.status(), result.error());
         assertEquals("", result.error());
         assertEquals("""
-                first/src/Store.java:3-14 of 14: class example.Store
+                first/src/Store.java (14 lines)
+                3-14: class example.Store
                 3: @Deprecated
                 4: public class Store {
-                first/src/Store.java:5 of 14: field example.Store.value
+                5: field example.Store.value
                 5:     private int value;
-                first/src/Store.java:7-9 of 14: method example.Store.save
+                7-9: method example.Store.save
                 7:     public int save(int input) {
-                first/src/Store.java:11-13 of 14: method example.Store.save
+                11-13: method example.Store.save
                 11:     public int save(String input) {
                 """, result.output());
+        assertEquals(1, result.output().lines().filter(line -> line.contains("first/src/Store.java")).count());
+        var structured = run(directory, global, new ResultJist(rows, "", "", 0),
+                List.of("describe", "file", "first/src/Store.java", "--format=json"));
+        assertEquals(0, structured.status(), structured.error());
+        var document = Json.parse(structured.output());
+        assertEquals("ja.describe", document.get("format").asString());
+        var groups = document.get("results").asList();
+        assertEquals(1, groups.size());
+        var group = groups.getFirst();
+        assertEquals(source.toString(), group.get("source").get("location").asString());
+        assertEquals(14, group.get("source").get("lineCount").asInt());
+        assertEquals(Json.parse(declarations).toString(), group.get("declarations").toString());
+        var matches = group.get("matches").asList();
+        assertEquals(List.of(3, 7, 11), matches.stream().map(match -> match.get("line").asInt()).toList());
+        assertEquals(String.join("\n", lines.subList(2, 5)), matches.getFirst().get("text").asString());
     }
 
     @ParameterizedTest
@@ -171,16 +187,66 @@ class InsightOutputTest {
                 List.of("describe", "file", "first/Outer.java", "--context=signature"));
         assertEquals(0, result.status(), result.error());
         assertEquals("""
-                first/Outer.java:1-6 of 6: class Outer
+                first/Outer.java (6 lines)
+                1-6: class Outer
                 1: class Outer {
-                first/Outer.java:2-5 of 6: class Outer.Inner
+                2-5: class Outer.Inner
                 2:     static class Inner {
-                first/Outer.java:3 of 6: field Outer.Inner.x
-                first/Outer.java:3 of 6: field Outer.Inner.y
+                3: field Outer.Inner.x
+                3: field Outer.Inner.y
                 3:         int x, y;
-                first/Outer.java:4 of 6: method Outer.Inner.new
+                4: method Outer.Inner.new
                 4:         Inner() {}
                 """, result.output());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void fileOutlinesRetainTypesStartingOnTheSameLineAsMembers(boolean global, @TempDir Path directory) throws Exception {
+        var source = directory.resolve("first/Pair.java");
+        Files.createDirectories(source.getParent());
+        var signature = "record Pair(int left, int right) {";
+        Files.writeString(source, signature + "\n}\n");
+        var declarations = """
+                [{"kind":"record","symbol":"example.Pair","range":[1,2]},\
+                {"kind":"field","symbol":"example.Pair.left","range":[1,1]},\
+                {"kind":"field","symbol":"example.Pair.right","range":[1,1]}]
+                """.strip();
+        var rows = "{\"text\":" + JsonString.of(signature) + ",\"unit\":\"example.Pair\",\"content\":"
+                + JsonString.of(signature) + ",\"origin\":{\"kind\":\"file\",\"location\":" + JsonString.of(source.toString())
+                + ",\"line\":1},\"declarations\":" + declarations + ",\"source\":{\"location\":" + JsonString.of(source.toString())
+                + ",\"lineCount\":2,\"range\":{\"startLine\":1,\"endLine\":1}}}";
+        var result = run(directory, global, new ResultJist(rows, "", "", 0),
+                List.of("describe", "file", "first/Pair.java"));
+        assertEquals(0, result.status(), result.error());
+        assertEquals("""
+                first/Pair.java (2 lines)
+                1-2: record example.Pair
+                1: field example.Pair.left
+                1: field example.Pair.right
+                1: record Pair(int left, int right) {
+                """, result.output());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void fileOutlinesDoNotInventNativeReadLocations(boolean global, @TempDir Path directory) throws Exception {
+        var source = directory.resolve("unavailable/Store.java");
+        var declarations = """
+                [{"kind":"class","symbol":"example.Store","range":[3,14]}]
+                """.strip();
+        for (var location : List.of(source.toString(), "jar:file:///unavailable/sources.jar!/example/Store.java")) {
+            for (int lineCount : List.of(0, 14)) {
+                var rows = "{\"text\":\"original source text\",\"unit\":\"example.Store\",\"content\":\"class Store {\","
+                        + "\"origin\":{\"kind\":\"file\",\"location\":" + JsonString.of(location) + ",\"line\":3},"
+                        + "\"declarations\":" + declarations + ",\"source\":{\"location\":" + JsonString.of(location)
+                        + ",\"lineCount\":" + lineCount + ",\"range\":{\"startLine\":3,\"endLine\":3}}}";
+                var result = run(directory, global, new ResultJist(rows, "", "", 0),
+                        List.of("describe", "file", "unavailable/Store.java"));
+                assertEquals(0, result.status(), result.error());
+                assertEquals("class example.Store\n3: class Store {\n", result.output());
+            }
+        }
     }
 
     @ParameterizedTest
@@ -424,6 +490,113 @@ class InsightOutputTest {
         assertTrue(result.error().contains("search interrupted"), result.error());
         assertTrue(result.output().startsWith("method example.Outer.Inner.new\n"), result.output());
         assertTrue(result.output().endsWith("example.Outer(Outer.java:16): public static int VALUE;\n"), result.output());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void jsonMemberDescriptionsRetainDocsOverloadsAndNestedSelectors(boolean global, @TempDir Path directory) throws Exception {
+        var result = run(directory, global, new ResultJist(memberDescriptionRows(), "", "", 0),
+                List.of("describe", "member", "--format", "json", "example.Outer"));
+        assertEquals(0, result.status(), result.error());
+        var document = Json.parse(result.output());
+        assertEquals("ja.describe", document.get("format").asString());
+        assertEquals(1, document.get("version").asInt());
+        assertEquals(0, document.get("exitCode").asInt());
+        assertTrue(document.get("diagnostics").asList().isEmpty());
+        var groups = document.get("results").asList();
+        assertEquals(1, groups.size());
+        var group = groups.getFirst();
+        assertEquals("example.Outer", group.get("unit").asString());
+        assertEquals("/source/Outer.java", group.get("origin").get("location").asString());
+        assertEquals(List.of("example.Outer.Inner.new()", "example.Outer.Inner.run()",
+                "example.Outer.Inner.run(String)", "example.Outer.Inner.VALUE"),
+                group.get("declarations").asList().stream().map(value -> value.get("symbol").asString()).toList());
+        var matches = group.get("matches").asList();
+        assertEquals(List.of(4, 8, 12, 16), matches.stream().map(value -> value.get("line").asInt()).toList());
+        assertEquals("/** Construct. */\npublic Inner() {}", matches.getFirst().get("text").asString());
+        assertEquals(List.of(13, 13), group.get("declarations").get(2).get("range").asList().stream()
+                .map(value -> value.asInt()).toList());
+        assertFalse(result.output().contains("example.Outer(Outer.java:"), result.output());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void jsonMemberExpansionReusesTheFindGrouping(boolean global, @TempDir Path directory) throws Exception {
+        for (var scope : List.of("definition", "type", "unit")) {
+            var description = run(directory, global, new ResultJist(sourceDeclarationRows(), "", "", 0),
+                    List.of("describe", "member", "example.Outer.Inner.run", "--context=" + scope, "--format=json"));
+            var search = run(directory, global, new ResultJist(sourceDeclarationRows(), "", "", 0),
+                    List.of("find", "declarations", "run", "--context=" + scope, "--format=json"));
+            assertEquals(0, description.status(), description.error());
+            assertEquals(0, search.status(), search.error());
+            var groups = Json.parse(description.output()).get("results");
+            assertEquals(Json.parse(search.output()).get("results").toString(), groups.toString());
+            assertEquals(2, groups.get(0).get("declarations").asList().size());
+            assertEquals(12, groups.get(0).get("matches").get(0).get("text").asString().lines().count());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void jsonDescriptionsRetainPartialResultsAndDiagnostics(boolean global, @TempDir Path directory) throws Exception {
+        for (int status : List.of(0, 2)) {
+            var result = run(directory, global, new ResultJist(memberDescriptionRows(), "", "search interrupted", status),
+                    List.of("describe", "member", "example.Outer", "--format", "json"));
+            assertEquals(status, result.status());
+            assertTrue(result.error().contains("search interrupted"), result.error());
+            var document = Json.parse(result.output());
+            assertEquals(status, document.get("exitCode").asInt());
+            assertFalse(document.get("results").asList().isEmpty());
+            var diagnostics = document.get("diagnostics").asList();
+            assertFalse(diagnostics.isEmpty());
+            assertTrue(diagnostics.stream().allMatch(value -> value.get("kind").asString().equals(status == 0 ? "warning" : "error")));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void jsonDescriptionsReportInvalidProviderOutput(boolean global, @TempDir Path directory) throws Exception {
+        var result = run(directory, global, new ResultJist("invalid", "", "", 0),
+                List.of("describe", "member", "example.Outer", "--format=json"));
+        assertEquals(2, result.status());
+        var document = Json.parse(result.output());
+        assertEquals(2, document.get("exitCode").asInt());
+        assertTrue(document.get("results").asList().isEmpty());
+        assertTrue(document.get("diagnostics").get(0).get("message").asString().contains("Invalid jist JSON"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void describeFormatsSupportEverySubjectWithoutChangingDefaultText(boolean global, @TempDir Path directory) throws Exception {
+        var rows = "{\"text\":\"example.Root\",\"symbol\":\"example.Root\",\"kind\":\"class\"}";
+        for (var subject : List.of("module", "type", "member", "file", "types", "origin")) {
+            var provider = new ResultJist(rows, "example.Root\n", "", 0);
+            var implicit = run(directory, global, provider, List.of("describe", subject, "example.Root"));
+            var explicit = run(directory, global, provider, List.of("describe", subject, "--format=text", "example.Root"));
+            assertEquals(0, implicit.status(), implicit.error());
+            assertEquals(implicit, explicit);
+            var structured = run(directory, global, provider, List.of("describe", subject, "example.Root", "--format=json"));
+            assertEquals(0, structured.status(), structured.error());
+            var document = Json.parse(structured.output());
+            assertEquals("ja.describe", document.get("format").asString());
+            assertEquals("example.Root", document.get("results").get(0).get("matches").get(0).get("symbol").asString());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void jsonSimpleTypeDescriptionsRetainResolvedSymbolsAndFailures(boolean global, @TempDir Path directory) throws Exception {
+        var rows = "{\"text\":\"example.Root\",\"symbol\":\"example.Root\",\"kind\":\"class\"}";
+        for (int status : List.of(0, 2)) {
+            var result = run(directory, global, new ResultJist(rows, "", status == 0 ? "" : "lookup failed", status),
+                    List.of("describe", "type", "Root", "--format=json"));
+            assertEquals(status, result.status(), result.error());
+            var document = Json.parse(result.output());
+            assertEquals("ja.describe", document.get("format").asString());
+            assertEquals(status, document.get("exitCode").asInt());
+            assertEquals("example.Root", document.get("results").get(0).get("matches").get(0).get("symbol").asString());
+            assertEquals(status != 0, !document.get("diagnostics").asList().isEmpty());
+        }
     }
 
     private static String memberDescriptionRows() {

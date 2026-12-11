@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.Optional;
 
 /** A subject whose declarations, API, or resolved types should be described in the selected context. */
-public record DescribeRequest(Subject subject, String target, Optional<String> sourceScope) {
+public record DescribeRequest(Subject subject, String target, Optional<String> sourceScope, InsightFormat format) {
     public enum Subject {
         MODULE("module", "Describe a Java module", List.of("--kind", "module")),
         TYPE("type", "Describe a Java type and its API", List.of("--kind", "type", "--kind", "method", "--kind", "field")),
@@ -66,7 +66,16 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
         }
 
         boolean completesTarget(List<String> arguments) {
-            return arguments.isEmpty() || supportsSource() && SourceOption.completesTarget(arguments);
+            var remaining = new ArrayList<String>();
+            for (int index = 0; index < arguments.size(); index++) {
+                var argument = arguments.get(index);
+                if (argument.equals("--format")) {
+                    if (++index >= arguments.size()) return false;
+                } else if (!argument.startsWith("--format=")) {
+                    remaining.add(argument);
+                }
+            }
+            return remaining.isEmpty() || supportsSource() && SourceOption.completesTarget(remaining);
         }
 
         static Subject parse(String value) {
@@ -77,6 +86,10 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
 
     public DescribeRequest(Subject subject, String target) {
         this(subject, target, Optional.empty());
+    }
+
+    public DescribeRequest(Subject subject, String target, Optional<String> sourceScope) {
+        this(subject, target, sourceScope, InsightFormat.TEXT);
     }
 
     public DescribeRequest {
@@ -98,12 +111,18 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
         var subject = Subject.parse(arguments.getFirst());
         String target = null;
         String sourceScope = null;
+        var format = InsightFormat.TEXT;
         for (int index = 1; index < arguments.size(); index++) {
             String argument = arguments.get(index);
             var source = SourceOption.parse(arguments, index, sourceScope);
             if (source != null) {
                 sourceScope = source.scope();
                 index = source.lastIndex();
+            } else if (argument.equals("--format")) {
+                if (++index >= arguments.size()) throw usage();
+                format = InsightFormat.parse(arguments.get(index));
+            } else if (argument.startsWith("--format=")) {
+                format = InsightFormat.parse(argument.substring("--format=".length()));
             } else if (argument.startsWith("-") || target != null) {
                 throw usage();
             } else {
@@ -113,7 +132,7 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
         if (target == null) {
             throw usage();
         }
-        return new DescribeRequest(subject, target, Optional.ofNullable(sourceScope));
+        return new DescribeRequest(subject, target, Optional.ofNullable(sourceScope), format);
     }
 
     boolean fileOutline() {
@@ -121,7 +140,7 @@ public record DescribeRequest(Subject subject, String target, Optional<String> s
     }
 
     private static IllegalArgumentException usage() {
-        return new IllegalArgumentException("Usage: ja describe <module|type|member|file|types|origin> [--context[=<scope>]] <subject>");
+        return new IllegalArgumentException("Usage: ja describe <module|type|member|file|types|origin> [--context[=<scope>]] [--format <text|json>] <subject>");
     }
 
     List<String> arguments(Path workingDirectory) {

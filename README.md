@@ -80,7 +80,7 @@ Outline a local source file before choosing what to read:
 ja describe file src/main/java/example/Store.java
 ```
 
-The default outline keeps annotations and signatures, adding copyable Java names, inclusive declaration ranges, and the file's total line count. A result such as `src/main/java/example/Store.java:9-11 of 16: method example.Store.save` identifies a three-line implementation: use a file-read tool with `offset=9`, `limit=3`, or run `ja describe member example.Store.save --context`.
+The default outline keeps annotations and signatures, adding copyable Java names and inclusive declaration ranges. A shared header such as `src/main/java/example/Store.java (16 lines)` gives the file and its total length once. An entry such as `9-11: method example.Store.save` identifies a three-line implementation: use a file-read tool with `offset=9`, `limit=3`, or run `ja describe member example.Store.save --context`.
 
 For dependencies, `ja describe member <type> --context=signature` outlines the available members without bodies or Javadoc. If you already know the member, ask for it directly. Attached source inside JARs is available through the same member commands, without locating or extracting archives.
 
@@ -114,14 +114,16 @@ Declaration and hierarchy searches expand each matching declaration; reference a
 
 Use `ja find declarations <name>` to discover declarations by a literal simple-name fragment. Add `-i` for case-insensitive matching, or use `ja find declarations -e '<expression>' [<owner-or-namespace>]` for a Java regular expression. Expressions match anywhere unless anchored, and repeatable `-e` options form a union. Use `ja describe types <type-or-file>` for referenced type identities and `ja describe origin <symbol>` to locate resolved source or artifacts. Results include compact stacktrace-style origins by default: resolved module names and versions, or containing archives for class-path code. `describe origin` expands these to full resolution locations. Run `ja skill ja` for the complete navigation guide.
 
-Add `--format json` to any `find` question for compact structured output:
+Add `--format json` to any `describe` subject or `find` question for compact structured output:
 
 ```sh
+ja describe file src/main/java/example/Store.java --format json
+ja describe member example.Store.save --context --format json
 ja find impl example.Store.save --context --format json
 ja find callers example.Store.save --format json
 ```
 
-JSON groups matches by compilation unit and resolution origin, keeping distinct definitions separate while removing duplicates across project contexts. Identical source and class locations are emitted once. Declaration matches include `symbol`, `kind`, and available source `range` coordinates; call matches include `caller`, `callee`, and available `line` coordinates. Consecutive source lines become a single `text` block with its starting `line`. Expanded declaration and hierarchy results also include a group-level `declarations` array with each selected declaration's `symbol`, `kind`, and available `[startLine, endLine]` range. This preserves nested owners and overloads separately from the compilation `unit`; type or unit expansion can return shared source once without losing the selected identities. Source locations and file line counts are included when available. The version 1 `ja.find` envelope ends with `exitCode` and `diagnostics`, retaining partial results if a context fails. Diagnostics remain available on standard error too. Text remains the default; format does not change the search or requested context.
+JSON groups matches by compilation unit and resolution origin, keeping distinct definitions separate while removing duplicates across project contexts. Identical source and class locations are emitted once. Declaration matches include `symbol`, `kind`, and available source `range` coordinates; call matches include `caller`, `callee`, and available `line` coordinates. Consecutive source lines become a single `text` block with its starting `line`. Expanded declaration and hierarchy results also include a group-level `declarations` array with each selected declaration's `symbol`, `kind`, and available `[startLine, endLine]` range. This preserves nested owners and overloads separately from the compilation `unit`; type or unit expansion can return shared source once without losing the selected identities. Source locations and file line counts are included when available. The version 1 envelopes use `ja.describe` or `ja.find` and end with `exitCode` and `diagnostics`, retaining partial results if a context fails. Diagnostics remain available on standard error too. Text remains the default; format does not change the selected declarations or requested context.
 
 ## Quick start
 

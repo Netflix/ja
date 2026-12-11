@@ -41,7 +41,8 @@ ja describe file src/main/java/example/Store.java
 The outline gives annotations, signatures, Java names, inclusive declaration ranges, and file length. For example:
 
 ```text
-src/main/java/example/Store.java:9-11 of 16: method example.Store.save
+src/main/java/example/Store.java (16 lines)
+9-11: method example.Store.save
 9:     public String save(String key, String value) {
 ```
 
@@ -90,7 +91,9 @@ Add `--context` to read matching declarations or, for references and calls, the 
 
 Searches cover project code and dependencies by default. `--project-only` limits matches to selected project contexts; `--all` also includes JDK code. Dependencies and JDK symbols remain available for resolution and direct description in every mode.
 
-Every `find` accepts `--format json`; check `exitCode` and `diagnostics`. Text search complements these queries for literals, configuration, and filenames. `ja describe types <type-or-file>` lists referenced types.
+Every `describe` and `find` accepts `--format json`; check `exitCode` and `diagnostics`. For example, `ja describe member example.Store.save --context --format json` groups the implementation into source blocks with shared origins and declaration ranges. Text remains the default.
+
+Text search complements these queries for literals, configuration, and filenames. `ja describe types <type-or-file>` lists referenced types.
 
 ## Other tools
 
