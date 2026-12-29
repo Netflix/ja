@@ -231,7 +231,10 @@ public final class InstalledCommandModule {
         import java.io.InputStream;
         import java.io.OutputStream;
         import java.io.PrintStream;
+        import java.lang.reflect.Constructor;
         import java.lang.reflect.InvocationTargetException;
+        import java.lang.reflect.Method;
+        import java.lang.reflect.Modifier;
         import java.nio.charset.StandardCharsets;
         import java.util.Set;
         import javax.lang.model.SourceVersion;
@@ -269,9 +272,7 @@ public final class InstalledCommandModule {
                         Module target = layer.findModule(%s).orElseThrow();
                         Class<?> type = Class.forName(target, %s);
                         if (type == null) throw new ClassNotFoundException(%s);
-                        var main = type.getDeclaredMethod("main", String[].class);
-                        main.setAccessible(true);
-                        main.invoke(null, (Object) arguments);
+                        invokeMain(type, arguments);
                         return 0;
                     } catch (InvocationTargetException failure) {
                         Throwable cause = failure.getCause();
@@ -288,6 +289,45 @@ public final class InstalledCommandModule {
                         System.setErr(previousErr);
                     }
                 }
+            }
+
+            private static void invokeMain(Class<?> type, String[] arguments)
+                    throws ReflectiveOperationException {
+                Method main = findMain(type, true, true);
+                if (main == null) main = findMain(type, true, false);
+                if (main == null) main = findMain(type, false, true);
+                if (main == null) main = findMain(type, false, false);
+                if (main == null) throw new NoSuchMethodException(type.getName() + ".main");
+                main.setAccessible(true);
+                Object receiver = null;
+                if (!Modifier.isStatic(main.getModifiers())) {
+                    Constructor<?> constructor = type.getDeclaredConstructor();
+                    constructor.setAccessible(true);
+                    receiver = constructor.newInstance();
+                }
+                if (main.getParameterCount() == 0) {
+                    main.invoke(receiver);
+                } else {
+                    main.invoke(receiver, (Object) arguments);
+                }
+            }
+
+            private static Method findMain(Class<?> type, boolean isStatic, boolean withArguments) {
+                for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+                    try {
+                        Method method = withArguments
+                                ? current.getDeclaredMethod("main", String[].class)
+                                : current.getDeclaredMethod("main");
+                        if (method.getReturnType() == void.class
+                                && !Modifier.isPrivate(method.getModifiers())
+                                && Modifier.isStatic(method.getModifiers()) == isStatic) {
+                            return method;
+                        }
+                    } catch (NoSuchMethodException absent) {
+                        // Keep looking in the superclass.
+                    }
+                }
+                return null;
             }
 
             private static PrintStream printStream(

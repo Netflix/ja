@@ -43,10 +43,7 @@ class InstalledCommandModuleTest {
 
     @Test
     void adaptsAModuleMainClassToAStdinCapableTool() throws Exception {
-        Path targetSource = Files.createDirectories(temporaryDirectory.resolve("target-source"));
-        Path mainPackage = Files.createDirectories(targetSource.resolve("example"));
-        Files.writeString(targetSource.resolve("module-info.java"), "module com.example.application {}\n");
-        Files.writeString(mainPackage.resolve("Main.java"),
+        var launched = launch(
                 """
                 package example;
 
@@ -56,6 +53,101 @@ class InstalledCommandModuleTest {
                     }
                 }
                 """);
+
+        assertEquals(0, launched.result());
+        assertEquals("application", launched.tool().name());
+        assertEquals("argument:input", launched.output());
+        assertTrue(launched.command().getDescriptor().requires().stream()
+                .noneMatch(requirement -> requirement.name().equals("java.compiler")));
+        assertEquals("1.2.3",
+                launched.command()
+                       .getDescriptor()
+                       .rawVersion()
+                       .orElseThrow());
+        assertEquals("example", launched.generated().mainPackage()
+                .orElseThrow());
+    }
+
+    @Test
+    void launchesAnInstanceMainMethodWithArguments() throws Exception {
+        var launched = launch(
+                """
+                package example;
+
+                final class Main {
+                    void main(String[] arguments) {
+                        System.out.print("instance:" + arguments[0]);
+                    }
+                }
+                """);
+
+        assertEquals(0, launched.result());
+        assertEquals("instance:argument", launched.output());
+    }
+
+    @Test
+    void launchesAnInstanceMainMethodWithoutArguments() throws Exception {
+        var launched = launch(
+                """
+                package example;
+
+                final class Main {
+                    void main() {
+                        System.out.print("no-arguments");
+                    }
+                }
+                """);
+
+        assertEquals(0, launched.result());
+        assertEquals("no-arguments", launched.output());
+    }
+
+    @Test
+    void launchesAStaticMainMethodWithoutArguments() throws Exception {
+        var launched = launch(
+                """
+                package example;
+
+                public final class Main {
+                    public static void main() {
+                        System.out.print("static-no-arguments");
+                    }
+                }
+                """);
+
+        assertEquals(0, launched.result());
+        assertEquals("static-no-arguments", launched.output());
+    }
+
+    @Test
+    void prefersAStaticMainMethodOverAnInstanceMainMethod() throws Exception {
+        var launched = launch(
+                """
+                package example;
+
+                final class Main {
+                    void main(String[] arguments) {
+                        System.out.print("instance");
+                    }
+
+                    static void main() {
+                        System.out.print("static");
+                    }
+                }
+                """);
+
+        assertEquals(0, launched.result());
+        assertEquals("static", launched.output());
+    }
+
+    private record Launched(Generated generated, Module command, Tool tool, int result, String output) {
+    }
+
+    private Launched launch(String mainSource) throws Exception {
+        Path targetSource = Files.createDirectories(temporaryDirectory.resolve("target-source"));
+        Path mainPackage = Files.createDirectories(targetSource.resolve("example"));
+        Files.writeString(targetSource.resolve("module-info.java"), "module com.example.application {}\n");
+        Files.writeString(mainPackage.resolve("Main.java"), mainSource);
         Path targetClasses = Files.createDirectories(temporaryDirectory.resolve("target-classes"));
         ToolRuntime tools = ToolRuntime.load(ModuleLayer.boot());
         assertEquals(
@@ -102,16 +194,6 @@ class InstalledCommandModuleTest {
         int result = tool.run(new ByteArrayInputStream("input".getBytes()),
                 output, new ByteArrayOutputStream(), "argument");
 
-        assertEquals(0, result);
-        assertEquals("application", tool.name());
-        assertEquals("argument:input", output.toString());
-        assertTrue(command.getDescriptor().requires().stream()
-                .noneMatch(requirement -> requirement.name().equals("java.compiler")));
-        assertEquals("1.2.3",
-                command.getDescriptor()
-                       .rawVersion()
-                       .orElseThrow());
-        assertEquals("example", generated.mainPackage()
-                .orElseThrow());
+        return new Launched(generated, command, tool, result, output.toString());
     }
 }
