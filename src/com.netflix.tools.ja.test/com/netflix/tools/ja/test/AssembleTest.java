@@ -784,6 +784,54 @@ class AssembleTest {
     }
 
     @Test
+    void bindsSourceServiceProvidersIntoStandaloneApplications(@TempDir Path directory) throws Exception {
+        Path api = sourceModule(directory, "com.example.api");
+        Files.writeString(api.resolve("module-info.java"), "module com.example.api { exports com.example.api; }\n");
+        Files.createDirectories(api.resolve("com/example/api"));
+        Files.writeString(api.resolve("com/example/api/Greeter.java"), "package com.example.api; public interface Greeter {}\n");
+        Path provider = sourceModule(directory, "com.example.english");
+        Files.writeString(provider.resolve("module-info.java"),
+                """
+                module com.example.english {
+                    requires com.example.api;
+                    provides com.example.api.Greeter with com.example.english.English;
+                }
+                """);
+        Files.createDirectories(provider.resolve("com/example/english"));
+        Files.writeString(provider.resolve("com/example/english/English.java"),
+                "package com.example.english; public final class English implements com.example.api.Greeter {}\n");
+        Path app = sourceModule(directory, "com.example.app");
+        Files.writeString(app.resolve("module-info.java"),
+                """
+                /** @mainClass com.example.Main */
+                module com.example.app {
+                    requires com.example.api;
+                    uses com.example.api.Greeter;
+                }
+                """);
+        Files.createDirectories(app.resolve("com/example"));
+        Files.writeString(app.resolve("com/example/Main.java"),
+                """
+                package com.example;
+                public final class Main {
+                    public static void main(String[] arguments) {}
+                }
+                """);
+
+        Result result = run(directory, "assemble", "--target-platform", "macos-aarch64", "--module-version", "1.0",
+                "artifacts");
+
+        assertEquals(0, result.exitCode(), result.error());
+        Path distribution = artifacts(directory).resolve("com.example.app-osx-aarch_64.zip");
+        try (var zip = new ZipFile(distribution.toFile())) {
+            assertTrue(zip.getEntry("app/modules/com.example.english/module-info.class") != null);
+            String arguments = new String(zip.getInputStream(zip.getEntry("conf/com.netflix.tools.launcher/app.args"))
+                    .readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(arguments.contains("--add-modules=com.example.app,com.example.english"), arguments);
+        }
+    }
+
+    @Test
     void assemblesMainClassAsAStandaloneApplication(@TempDir Path directory) throws Exception {
         Path source = sourceModule(directory, "com.example.app");
         Files.writeString(source.resolve("module-info.java"),

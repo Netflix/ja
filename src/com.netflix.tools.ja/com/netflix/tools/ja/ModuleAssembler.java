@@ -155,6 +155,11 @@ final class ModuleAssembler {
             Path javadocOutput = moduleWork.resolve("javadoc");
 
             var arguments = new ArrayList<>(ResolutionArguments.withRoots(commandLine.resolutionArguments(), List.of(module)));
+            var providers = ServiceProviders.unrequired(moduleSourcePath, List.of(module));
+            if (!providers.isEmpty()) {
+                arguments.add("--add-modules");
+                arguments.add(String.join(",", providers));
+            }
             arguments.add("--verify-module-hashes");
             arguments.add("--module-version");
             arguments.add(options.version());

@@ -269,6 +269,61 @@ class JaInvocationTest {
     }
 
     @Test
+    void runBindsSourceProvidersOfServicesTheLaunchedModuleUses() throws IOException {
+        Path sourcePath = serviceModules();
+
+        var commandLine = parseAndScope(sourcePath.getParent(), new String[] {"run", "-m", "com.example.app/com.example.app.Main"});
+
+        assertEquals(List.of(), commandLine.rootModules());
+        assertEquals(
+                List.of("-m", "com.example.app", "--module-source-path", sourcePath.toString(),
+                        "--add-modules", "com.example.memory"),
+                commandLine.resolutionArguments());
+    }
+
+    @Test
+    void testBindsSourceProvidersWithoutMakingThemTestRoots() throws IOException {
+        Path sourcePath = serviceModules();
+
+        var commandLine = parseAndScope(sourcePath.resolve("com.example.app"), new String[] {"test"});
+
+        assertEquals(List.of("com.example.app"), commandLine.rootModules());
+        assertEquals(
+                List.of("--module-source-path", sourcePath.toString(), "-m", "com.example.app",
+                        "--add-modules", "com.example.memory"),
+                commandLine.resolutionArguments());
+    }
+
+    @Test
+    void compileDoesNotBindServiceProviders() throws IOException {
+        Path sourcePath = serviceModules();
+
+        var commandLine = parseAndScope(sourcePath.resolve("com.example.app"), new String[] {"compile"});
+
+        assertEquals(
+                List.of("--module-source-path", sourcePath.toString(), "-m", "com.example.app"),
+                commandLine.resolutionArguments());
+    }
+
+    private Path serviceModules() throws IOException {
+        Path sourcePath = temporaryDirectory.resolve("src");
+        module(sourcePath, "com.example.api", "module com.example.api { exports com.example.api; }");
+        module(sourcePath, "com.example.memory", """
+                module com.example.memory {
+                    requires com.example.api;
+                    provides com.example.api.Repository with com.example.memory.MemoryRepository;
+                }
+                """);
+        module(sourcePath, "com.example.app", """
+                module com.example.app {
+                    requires com.example.api;
+                    uses com.example.api.Repository;
+                }
+                """);
+        return sourcePath;
+    }
+
+    @Test
     void moduleSelectionBeforeTheCommandIsRejected() throws IOException {
         module(temporaryDirectory.resolve("src"), "com.example.app");
 
@@ -657,8 +712,12 @@ class JaInvocationTest {
     }
 
     private static void module(Path sourcePath, String name) throws IOException {
+        module(sourcePath, name, "module " + name + " {}\n");
+    }
+
+    private static void module(Path sourcePath, String name, String descriptor) throws IOException {
         Path directory = Files.createDirectories(sourcePath.resolve(name));
-        Files.writeString(directory.resolve("module-info.java"), "module " + name + " {}\n");
+        Files.writeString(directory.resolve("module-info.java"), descriptor);
     }
 
     private static Optional<String> runTarget(JaInvocation commandLine) {
