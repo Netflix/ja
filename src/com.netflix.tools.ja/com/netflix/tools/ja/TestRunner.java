@@ -97,7 +97,7 @@ final class TestRunner {
         Runtime incrementalRuntime = null;
         if (observedExecution) {
             var incrementalArguments = layerArguments(applicationArguments, runtimeArguments);
-            classes = ResolvedClassModels.resolve(parent.configuration(), new ModuleInputs(Set.copyOf(rootModules), applicationArguments), new ModuleInputs(JUnitExecutionTrace.runtimeModules(), incrementalArguments),
+            classes = ResolvedClassModels.resolve(parent.configuration(), new ModuleInputs(applicationRoots(rootModules, applicationArguments), applicationArguments), new ModuleInputs(JUnitExecutionTrace.runtimeModules(), incrementalArguments),
                     runtimeImage.hash());
             incrementalRuntime = JUnitExecutionTrace.runtimeIfSupported(classes, parent, incrementalArguments).orElse(null);
             observedExecution = incrementalRuntime != null;
@@ -332,5 +332,12 @@ final class TestRunner {
         return "^" + Pattern.quote(execution.selector()
                 .substring(0, parameters))
                 + "$";
+    }
+
+    /** Test roots plus modules added to the application, such as bound service providers. */
+    private static Set<String> applicationRoots(List<String> rootModules, List<String> applicationArguments) {
+        var roots = new LinkedHashSet<>(rootModules);
+        roots.addAll(ToolArguments.addedModules(applicationArguments));
+        return Set.copyOf(roots);
     }
 }

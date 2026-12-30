@@ -90,7 +90,41 @@ final class ModuleProjectScope {
                 throw new IllegalArgumentException("require needs exactly one selected source module");
             }
         }
+        if (bindsServices(command)) {
+            var providers = ServiceProviders.unrequired(sources, launchRoots(roots, arguments, sources));
+            if (!providers.isEmpty()) {
+                arguments.add("--add-modules");
+                arguments.add(String.join(",", providers));
+            }
+        }
         return scoped(invocation, context, Optional.of(sources), roots, arguments);
+    }
+
+    /**
+     * Commands that run modules, where providers must be bound like {@code java -m} does. Assemble
+     * binds per assembled module instead, because it resolves each root separately.
+     */
+    private static boolean bindsServices(Command command) {
+        return command instanceof Run
+                || command instanceof Install(var request) && request.target().isEmpty()
+                || command.equals(new Builtin(BuiltinCommand.TEST))
+                || command.equals(new Builtin(BuiltinCommand.BENCH));
+    }
+
+    /** The roots jig resolves: selected roots, explicit {@code -m} roots, or every source module when jig infers one. */
+    private static List<String> launchRoots(List<String> roots, List<String> arguments, ModuleSourcePath sources) {
+        if (!roots.isEmpty()) {
+            return roots;
+        }
+        var explicit = new ArrayList<String>();
+        for (int index = 0; index < arguments.size() - 1; index++) {
+            if (arguments.get(index).equals("-m") || arguments.get(index).equals("--module")) {
+                String root = arguments.get(index + 1);
+                int slash = root.indexOf('/');
+                explicit.add(slash < 0 ? root : root.substring(0, slash));
+            }
+        }
+        return explicit.isEmpty() ? sources.moduleNames() : explicit;
     }
 
     private static JaInvocation scoped(JaInvocation invocation, ProjectContext context, Optional<ModuleSourcePath> sources,
