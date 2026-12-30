@@ -217,6 +217,11 @@ public final class CommandRunner {
                     .run(commandLine, moduleSourcePath, in, out, err);
         }
 
+        if (commandLine.command().equals(new Builtin(BuiltinCommand.IDEA))) {
+            var moduleSourcePath = commandLine.moduleSourcePath().orElseThrow(() -> new IllegalArgumentException("idea requires a module source path"));
+            return new IdeaCommand(tools).run(commandLine, moduleSourcePath, in, out, err);
+        }
+
         var temporaryDirectory = temporaryDirectory(commandLine);
         try {
             var resolutionArguments = new ArrayList<>(commandLine.resolutionArguments());

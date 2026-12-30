@@ -469,6 +469,9 @@ public final class Ja {
                                .build();
             case GENERATE, FMT, PROJECTS, LIST -> commandLine.build();
             case MAVEN -> mavenCommandLine(commandLine);
+            case IDEA -> commandLine.command("export", "Generate IntelliJ IDEA project files",
+                                  CommandLine.builder().build())
+                          .build();
         };
     }
 
