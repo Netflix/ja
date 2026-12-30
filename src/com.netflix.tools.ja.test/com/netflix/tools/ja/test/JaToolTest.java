@@ -284,7 +284,7 @@ class JaToolTest {
                 described.commandLine().complete(List.of("compile", "--r")).stream()
                         .map(completion -> completion.value())
                         .toList());
-        assertEquals(19,
+        assertEquals(20,
                 described.commandLine()
                          .commands()
                          .size());

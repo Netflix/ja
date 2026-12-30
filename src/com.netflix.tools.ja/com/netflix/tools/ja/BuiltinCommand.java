@@ -76,7 +76,8 @@ public enum BuiltinCommand {
             Category.MODULE,
             "Export Maven projects or install and deploy modules",
             workflow(requiresProvider("jar"), requiresProvider("javadoc")),
-            ResolutionOptions.EMPTY);
+            ResolutionOptions.EMPTY),
+    IDEA("idea", Category.MODULE, "Export IntelliJ IDEA projects", workflow(), ResolutionOptions.EMPTY);
 
     private final String commandName;
     private final Category category;

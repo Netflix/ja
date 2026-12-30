@@ -81,6 +81,7 @@ class JaHelpTest {
                   assemble     Assemble module and application artifacts
                   install      Install a module as a command
                   maven        Export Maven projects or install and deploy modules
+                  idea         Export IntelliJ IDEA projects
 
                 Options:
                   --verbose  Enable verbose output
