@@ -179,7 +179,7 @@ final class ModuleRequirements {
         for (Path descriptor : descriptors) {
             for (var requirement : ModuleInfo.versionedRequirements(descriptor)) {
                 String moduleName = requirement.moduleName();
-                if (sourceModules.contains(moduleName) || (!requested.isEmpty() && !requested.contains(moduleName))) {
+                if (requirement.local() || sourceModules.contains(moduleName) || (!requested.isEmpty() && !requested.contains(moduleName))) {
                     continue;
                 }
                 found.add(moduleName);

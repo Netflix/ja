@@ -64,6 +64,10 @@ final class ModuleProjectScope {
             arguments.add("--module-source-path");
             arguments.add(sourcePath);
         }
+        if (declaresLocalModules(sources)) {
+            arguments.add("--project-root");
+            arguments.add(context.catalog().anchor().root().toString());
+        }
         boolean sourceInstall = command instanceof Install(var request) && request.target().isEmpty();
         if (!explicitRoots) {
             boolean inferLaunchRoot = invocation.requestedProjects().isEmpty()
@@ -91,6 +95,16 @@ final class ModuleProjectScope {
             }
         }
         return scoped(invocation, context, Optional.of(sources), roots, arguments);
+    }
+
+    /** Whether a source module requires a local module, whose relative path jig resolves against the project root. */
+    private static boolean declaresLocalModules(ModuleSourcePath sources) throws IOException {
+        for (var directory : sources.modules().values()) {
+            if (ModuleInfo.declaresLocalModules(ModuleInfo.descriptorPath(directory))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static JaInvocation scoped(JaInvocation invocation, ProjectContext context, Optional<ModuleSourcePath> sources,

@@ -56,7 +56,21 @@ import com.sun.source.util.Trees;
 final class ModuleInfo {
     private ModuleInfo() {}
 
-    record VersionedRequirement(String moduleName, String version) {}
+    /** Prefix of a {@code requires} comment that names a local module jar or directory instead of a version. */
+    static final String LOCAL_MODULE_PREFIX = "file:";
+
+    record VersionedRequirement(String moduleName, String version) {
+        /** Whether the requirement names a local module ({@code // @file:PATH}) rather than a version. */
+        boolean local() {
+            return version.startsWith(LOCAL_MODULE_PREFIX);
+        }
+    }
+
+    /** Whether a descriptor declares any local module requirement. */
+    static boolean declaresLocalModules(Path descriptor) throws IOException {
+        return Files.readString(descriptor).contains("// @" + LOCAL_MODULE_PREFIX)
+                && versionedRequirements(descriptor).stream().anyMatch(VersionedRequirement::local);
+    }
 
     static Path descriptorPath(Path sourceDirectory) throws IOException {
         Path descriptor = sourceDirectory.resolve("module-info.java");

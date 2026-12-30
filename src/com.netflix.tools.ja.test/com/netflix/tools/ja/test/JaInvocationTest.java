@@ -269,6 +269,25 @@ class JaInvocationTest {
     }
 
     @Test
+    void localModuleRequirementsPassTheProjectRootToJig() throws IOException {
+        Path sourcePath = temporaryDirectory.resolve("src");
+        Path app = Files.createDirectories(sourcePath.resolve("com.example.app"));
+        Files.writeString(app.resolve("module-info.java"),
+                """
+                module com.example.app {
+                    requires com.example.library; // @file:local/library.jar
+                }
+                """);
+
+        var commandLine = parseAndScope(app, new String[] {"test"});
+
+        assertEquals(
+                List.of("--module-source-path", sourcePath.toString(), "--project-root", temporaryDirectory.toRealPath().toString(),
+                        "-m", "com.example.app"),
+                commandLine.resolutionArguments());
+    }
+
+    @Test
     void moduleSelectionBeforeTheCommandIsRejected() throws IOException {
         module(temporaryDirectory.resolve("src"), "com.example.app");
 
